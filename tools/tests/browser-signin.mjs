@@ -2,7 +2,8 @@
 // The stop before boot for signing in (decision 38), in Chromium. The platform is played by
 // this test: through the DevTools protocol it answers /api/me and /auth/login itself, so no
 // platform has to run. Without a platform there is no question; with one and nobody signed
-// in, the page asks before the machine starts.
+// in, the page asks before the machine starts. Needs `make B=B dist` first, as every script
+// of tools/browser.mjs does (`make test` does not build dist).
 //   node tools/browser.mjs --build=B --query='scale=1&nostore' --script=tools/tests/browser-signin.mjs
 let checks = 0, failed = 0;
 const check = (name, ok, extra = '') => { checks++; if (!ok) failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${name}${extra ? '  ' + extra : ''}`); };

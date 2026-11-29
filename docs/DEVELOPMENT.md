@@ -174,7 +174,7 @@ Component suites:
 | a terminal flooded with output | `tools/tests/desktop-flood.mjs` | `shot.mjs` (default init); a watchdog ends the run with a FAIL line if the event loop stands still for 10 s | `desktop-flood: 5 passed, 0 failed` |
 | the same in Chromium | `tools/tests/browser-flood.mjs` | `browser.mjs` (needs `make dist`) | `browser-flood: 7 passed, 0 failed`; frames keep coming during `yes` and `yes \| cat` |
 | tabs and storage in Chromium | `tools/tests/browser-tabs.mjs`, `browser-storage.mjs` | `browser.mjs` (needs `make dist`) | 14 and 5 checks |
-| the sign-in stop in Chromium | `tools/tests/browser-signin.mjs` | `node tools/browser.mjs --build=B --query='scale=1&nostore' --script=tools/tests/browser-signin.mjs`; needs nothing running (the test answers `/api/me` and `/auth/login` itself) | `browser-signin: 16 passed, 0 failed` |
+| the sign-in stop in Chromium | `tools/tests/browser-signin.mjs` | `node tools/browser.mjs --build=B --query='scale=1&nostore' --script=tools/tests/browser-signin.mjs`; needs `make dist`, and nothing running (the test answers `/api/me` and `/auth/login` itself) | `browser-signin: 16 passed, 0 failed` |
 | image loader | `tools/tests/vfs-tar.mjs` | `node tools/tests/vfs-tar.mjs --build=B` | 11 checks: links, modes, owners, times from the tar |
 | persistence | `tools/tests/persist.mjs`, `persist-crash.mjs`, `integ-store.mjs`, `browser-persist.mjs` | `node tools/tests/NAME.mjs --build=B` (Node, a store file per run); `browser-persist.mjs` with `browser.mjs` (needs `make dist`) | 11, 10 and 7 checks (2026-11-26); the Chromium one not run with the current tree |
 | file system speed and scaling | `bin/fsbench.c` | `--init=/bin/fsbench` | see PERSISTENCE.md section 7 |
