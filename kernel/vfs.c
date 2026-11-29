@@ -96,8 +96,10 @@ static int in_group(struct fscred *c, u32 g) {
   return 0;
 }
 /* mask: 4 read, 2 write, 1 execute or search. Root passes everything except execute,
- * which needs at least one x bit (on a non-directory), as on Linux. */
-int vfs_may(struct inode *i, int mask) {
+ * which needs at least one x bit (on a non-directory), as on Linux. Kept out of line:
+ * copied into vfs_walk it made the loop every path lookup runs a quarter larger, for a
+ * test that loop makes only on a directory not everyone may search. */
+__attribute__((noinline)) int vfs_may(struct inode *i, int mask) {
   if (vfs_enforce < 2) return 0;
   struct fscred *c = cred();
   if (c->fsuid == 0) return (mask & 1) && !S_ISDIR(i->mode) && !(i->mode & 0111) ? -EACCES : 0;
@@ -271,7 +273,7 @@ int vfs_walk(struct inode *base, const char *path, int flags, struct nameidata *
     u32 n = p - s;
     if (!n) break;
     if (n > VFS_NAME_MAX || s[0] == '.' || d->kind) return walk_full(d, s, flags, nd); /* go on from here */
-    if (vfs_enforce >= 2 && (d->mode & 0111) != 0111 && vfs_may(d, 1)) return walk_full(d, s, flags, nd);
+    if ((d->mode & 0111) != 0111 && vfs_may(d, 1)) return walk_full(d, s, flags, nd); /* vfs_may says yes to all without enforcement */
     struct dentry *de = d_lookup(d, s, n);
     if (!*p) { /* the last component */
       if (de && de->type == (S_IFLNK >> 12) && (flags & W_FOLLOW)) return walk_full(d, s, flags, nd);

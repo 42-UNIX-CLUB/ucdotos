@@ -225,13 +225,12 @@ Chromium 158 refuses both synchronous `new WebAssembly.Module` and synchronous
 module is larger than 8 MB (`RangeError`, probed with generated modules of 8,000 and
 8,200 KiB). The largest program, `doom`, is 445 KB.
 
-**The kernel layers and process start (2026-11-27).** No timed comparison of the three
-kernel layers (fork and signals, the file system with persistence, users and permissions)
-against the main before them exists: the machine never had a quiet window. What exists is a
-count of user-space instructions per process start under Node, through `init`, with `xargs`
-as the parent (`seq N | xargs -n 1 PROG`; the count at N = 10,000 minus the count at
-N = 2,000, divided by 8,000). Eight passes, median against the main before the layers
-(`6dff172`):
+**The kernel layers and process start (2026-11-27).** A count of user-space instructions per
+process start of the three kernel layers (fork and signals, the file system with
+persistence, users and permissions) against the main before them under Node, through `init`,
+with `xargs` as the parent (`seq N | xargs -n 1 PROG`; the count at N = 10,000 minus the
+count at N = 2,000, divided by 8,000). Eight passes, median against the main before the
+layers (`6dff172`):
 
 | Side | `/bin/true` | `sh -c :` |
 |---|---|---|
@@ -249,7 +248,36 @@ count resolves about 1%, not finer. It counts instructions, not time:
 it says each layer adds about 1 to 2% to the instructions of a process start, and nothing
 about memory stalls or the browser.
 
+**The kernel layers, timed (2026-11-28).** `sysbench` under Node, 16 rounds over three
+windows on the development laptop (loads 2.7 to 4.8: not a quiet machine, so each row is
+given with its control, the same main run again). Against the main before the layers, ratio
+of bests and ratio of medians; a row counts as slower only when both are past 5% and past
+the control. Under the users and permissions layer, as the desktop user: `open` plus `close`
+5.7% and 12.2% slower (control 1.2% and 5.1%), `stat` 8.6% and 10.2% (control 3.3% and
+0.0%). As root both are 4.9% on the best, just short of the rule. Starting `sh` as the user:
+4.1% on the best and 7.7% on the median (control 0.6% and 0.3%), short of the rule on the
+best. Nothing on `read`, `write`, a pipe, `clock_gettime` or `getppid`, for any layer.
+Counted, the users layer executes 24 to 25 more instructions per `stat` (1.8%) and 92 to 102
+more per `open` plus `close` (6%), and nothing more per `write`.
+
+**Path lookup without the extra work (2026-11-28).** The permission check `vfs_may` is kept
+out of line, the fast path of `open` calls it only when not every class of user has the
+wanted bits, and `vfs_walk` no longer reads the enforcement switch for each directory. By
+count this is 2.1 to 2.2% less work per `stat` (29 to 31 instructions) and 3.6 to 4.4% less
+per `open` plus `close` (60 to 74). Timed, 16 rounds as the user and 16 as root: no row is
+faster or slower than before. `kernel.wasm` goes from 150,501 to 149,963 bytes. So most of
+the timed cost of the users layer is not explained by the work it executes, and a gain in
+time from this change is not shown.
+
 ## 5. Presenting the screen
+
+**The turn given to the page during a flood (2026-11-28).** Since the host gives the event
+loop a turn when programs only wake each other (ARCHITECTURE.md section 4), the page keeps
+drawing while a terminal is flooded: in headless Chromium 58 to 60 frames a second instead
+of 3, during `term --demo flood`. The flood itself is slower once warm: best 65 to 59 MB/s,
+about 10% (16 rounds, ten of them below load 3; the size is not sharp, somewhere between a
+few percent and about 15%; the cold first flood shows no difference). Under Node nothing
+measurable in `sysbench` or the flood. This cost was accepted on 2026-11-28.
 
 The kernel keeps the bounding box of every write to `/dev/fb0` since the last frame and
 tells the host once per frame; the page copies only that rectangle to the canvas
