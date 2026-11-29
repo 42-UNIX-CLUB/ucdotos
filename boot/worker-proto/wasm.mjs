@@ -10,7 +10,8 @@ const section = (id, body) => [id, ...leb(body.length), ...body];
 const I32 = 0x7f;
 
 // A copy shim like the one in boot/host.mjs (imports kernel memory "k.mem" and process
-// memory "p.mem"; exports i(kdst, usrc, len), o(udst, ksrc, len), s() -> pages), with options:
+// memory "p.mem"; exports i(kdst, usrc, len), o(udst, ksrc, len), s() -> pages; i and o check
+// the process-side range and return 0 or -14, as there), with options:
 //   shared:  the process memory is a shared memory (approach A: the worker's memory itself)
 //   recOut:  o() also calls the import r.o(udst, len) so the host learns which bytes the
 //            kernel wrote (approach B: only those bytes travel back to the worker)
@@ -18,7 +19,7 @@ const I32 = 0x7f;
 //            of bytes the marshalling table did not send)
 export function shimBytes({ shared = false, recOut = false, recIn = false, maxPages = 65536 } = {}) {
   const types = [
-    [0x60, ...vec([[I32], [I32], [I32]]), ...vec([])],   // 0: (i32 i32 i32) -> ()
+    [0x60, ...vec([[I32], [I32], [I32]]), ...vec([[I32]])], // 0: (i32 i32 i32) -> i32
     [0x60, ...vec([]), ...vec([[I32]])],                  // 1: () -> i32
     [0x60, ...vec([[I32], [I32]]), ...vec([])],           // 2: (i32 i32) -> ()
   ];
@@ -33,8 +34,12 @@ export function shimBytes({ shared = false, recOut = false, recIn = false, maxPa
   const get = (i) => [0x20, i];
   const copyIn = [...get(0), ...get(1), ...get(2), 0xfc, 0x0a, 0x00, 0x01];   // memory.copy k <- p
   const copyOut = [...get(0), ...get(1), ...get(2), 0xfc, 0x0a, 0x01, 0x00];  // memory.copy p <- k
-  const fi = body([...(recIn ? [...get(1), ...get(2), 0x10, ...leb(fIn)] : []), ...copyIn]);
-  const fo = body([...copyOut, ...(recOut ? [...get(0), ...get(2), 0x10, ...leb(fOut)] : [])]);
+  const check = (u) => [                                                       // u: the process-side address
+    ...get(u), 0x45, 0x04, 0x40, 0x41, 0x72, 0x0f, 0x0b,                       // if (addr == 0) return -14
+    ...get(u), 0xad, ...get(2), 0xad, 0x7c, 0x3f, 0x01, 0xad, 0x42, 0x10, 0x86, // (i64)addr + len, (i64)memory.size(p) << 16
+    0x56, 0x04, 0x40, 0x41, 0x72, 0x0f, 0x0b];                                 // if (end > size) return -14
+  const fi = body([...check(1), ...(recIn ? [...get(1), ...get(2), 0x10, ...leb(fIn)] : []), ...copyIn, 0x41, 0x00]);
+  const fo = body([...check(0), ...copyOut, ...(recOut ? [...get(0), ...get(2), 0x10, ...leb(fOut)] : []), 0x41, 0x00]);
   const fs = body([0x3f, 0x01]);                                               // memory.size p
   const exp = (n, i) => [...name(n), 0x00, ...leb(nfunc + i)];
   return new Uint8Array([

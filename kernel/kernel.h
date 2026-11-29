@@ -229,7 +229,7 @@ void audio_init(void);
 struct file *hostnet_open(struct inode *ino, int flags);
 
 /* processes */
-typedef void (*copy_fn)(u32 dst, u32 src, u32 len);
+typedef int (*copy_fn)(u32 dst, u32 src, u32 len); /* 0, or -EFAULT when the process-side range is not in its memory */
 typedef u32 (*size_fn)(void);
 enum { P_FREE, P_RUN, P_ZOMBIE };
 struct proc {

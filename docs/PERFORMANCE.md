@@ -133,12 +133,28 @@ Chromium (section 1). Same values, same resolution, same monotonicity.
 
 ### Copies between memories
 
-Every `copy_from_user` and `copy_to_user` makes two cross-instance calls: `s()` for the
-process size (the range check) and the copy. An experiment (not in the tree: it changes
-`kernel/proc.c` and `kernel/kernel.h`) moved the range check into the shim, so each copy is
-one call that returns 0 or `-EFAULT`. Node, 10 alternating runs, median: pipe write + read
-107 to 89 ns, read 46.6 to 43.4 ns, `clock_gettime` 127 to 113 ns, `stat` no measurable
-difference. All four test suites passed with it. Not measured in Chromium.
+Each `copy_from_user` and `copy_to_user` used to make two cross-instance calls: `s()` for
+the process size (the range check) and the copy. Since 2026-11-29 the shim checks the range
+itself, so a copy is one call that returns 0 or `-EFAULT` (ARCHITECTURE.md section 6).
+
+Under Node, earlier (10 alternating runs, median): pipe write and read 107 to 89 ns, read
+46.6 to 43.4 ns, `clock_gettime` 127 to 113 ns, `stat` no measurable difference.
+
+In Chromium, on `cd5da49` with three sides (the old shim, the same again as a control, the
+checking shim), not a quiet machine:
+- `copybench`, 16 rounds, the control within 2% on every median: the pipe rows 7.2 to 8.9%
+  faster on the best and 7.9 to 8.7% on the median; the read rows 3.2 to 5.9% lower on the
+  median (their bests do not resolve).
+- `sysbench`, 16 rounds: the copying rows not worse (read 0.973 and 0.899, pipe 0.959 and
+  0.930, best and median against the old shim). Write to `/dev/null` came out slower by the
+  rule's letter (1.093, 1.063; control 1.074, 1.008), and by count it is the same work
+  (120.0 instructions per call on both sides), so that row is noise.
+- By count, a 64-byte read is 31.4 instructions cheaper (8.3%) and a pipe round trip 93.0
+  cheaper (14.2%). Why it is faster was not checked in the compiled code.
+
+The rule for taking it was that no row be worse in Chromium. Not timed on the current
+`main`, where the three functions are the same line for line. `kernel.wasm` 150,501 to
+150,321 bytes.
 
 ## 3. User code
 

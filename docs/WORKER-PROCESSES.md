@@ -314,6 +314,15 @@ starting and each call costs 13 to 60 us, so it cannot; the parent did wake on t
 is what the check protects. ktest's last informational loop (5 million `getppid`) takes
 about 65 s in A and 215 s in B.
 
+Since the kernel layers (seen 2026-11-29, not fixed): the shared-memory build
+(`tools/worker-proto/proto.mk`) stops at `bin/forktest` ("wasmfork: in
+__wasm_init_memory: atomic instructions are not supported") and builds when `forktest` is
+left out; approach B's marshalling table lacks system calls 78 (`readlinkat`) and 134
+(`rt_sigaction`), so `libctest` with `--check` stops after 256 lines with 5 failures and 6
+violations. With the checking copy shim of 2026-11-29: `libctest` with every process in a
+Worker, approach A, 335 of 335; approach B the same 256 lines as without it; the mixed image
+three times "0 failed".
+
 ## 5. Findings that apply to every Worker approach
 
 1. **Lost wake-ups.** On one thread, `host.block()` runs in the same JavaScript turn as the
