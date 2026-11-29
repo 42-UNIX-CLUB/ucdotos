@@ -334,9 +334,14 @@ The host tells the kernel how long a process ran each time it parks
   server that serves the page says so, with `<meta name="ucos-admin" content="1">`, or
   when the web platform's `/api/me`, asked at boot, says someone signed in who is an
   administrator; the address bar cannot set it). The page shows the platform state in the
-  boot text ("platform: not signed in (/auth/login signs in)" or "platform: signed in as
-  LOGIN, member, administrator") and keeps the answer in `window.ucosPlatform`. Signing in
-  is a visit to `/auth/login` outside UC.OS; there is no sign-in inside it. The kernel honours the set-user-ID and set-group-ID bits of
+  boot text ("platform: not signed in" or "platform: signed in as LOGIN, member,
+  administrator") and keeps the answer in `window.ucosPlatform`. When the platform answers
+  and nobody is signed in, the page stops before boot (`signInStop()` in `boot/page.mjs`): a
+  box says "You are not signed in. Signed in, the system can reach the internet." with two
+  buttons, "Sign in" (to `/auth/login`, outside UC.OS) and "Continue without". The kernel
+  and the image go on loading behind it; the machine starts only after the choice, which is
+  not kept: every signed-out visit asks again. Without a platform there is no question.
+  `window.ucosSignIn` is true while it asks. There is no sign-in inside UC.OS. The kernel honours the set-user-ID and set-group-ID bits of
   a program only in an entitled session. `su` and `sudo` are installed set-user-ID root:
   entitled, they switch without asking; not entitled, they run as the caller and refuse.
   Root may always switch to anyone.

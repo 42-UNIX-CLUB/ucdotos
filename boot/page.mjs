@@ -54,6 +54,28 @@ function waitForTurn(ready) {
   });
 }
 
+// The platform is on this origin and nobody is signed in: wait for a choice before the
+// machine starts (decision 38). "Sign in" leaves for the platform's sign-in page, which
+// sends the browser back here signed in; "Continue without" boots as on a plain file server.
+// The kernel and the image go on loading behind the question.
+function signInStop() {
+  window.ucosSignIn = true; // for tests
+  return new Promise((go) => {
+    const box = document.createElement('div');
+    box.id = 'signin';
+    box.innerHTML = '<p><b>You are not signed in.</b></p>' +
+      '<p>Signed in, the system can reach the internet.</p>' +
+      '<p><button id="signin-go" type="button">Sign in</button><button id="signin-skip" type="button">Continue without</button></p>';
+    document.body.appendChild(box);
+    logEl.classList.add('hidden');
+    box.querySelector('#signin-go').addEventListener('click', () => { location.assign('/auth/login'); });
+    box.querySelector('#signin-skip').addEventListener('click', () => {
+      box.remove(); logEl.classList.remove('hidden'); window.ucosSignIn = false; canvas.focus(); go();
+    });
+    box.querySelector('#signin-go').focus();
+  });
+}
+
 async function main() {
   say('UC.OS boot loader\n');
   const missing = checkSupport();
@@ -96,10 +118,12 @@ async function main() {
       return me && typeof me.signed_in === 'boolean' ? me : null;
     } catch { return null; }
   };
-  const [kernel, initrd, me] = await Promise.all([get(`${base}/kernel.wasm`), image(), whoami()]);
+  // nobody signed in: the question comes as soon as the platform has answered
+  const asked = whoami().then(async (who) => { window.ucosPlatform = who; if (who && !who.signed_in) await signInStop(); return who; });
+  const [kernel, initrd] = await Promise.all([get(`${base}/kernel.wasm`), image()]);
   marks.fetched = performance.now();
-  window.ucosPlatform = me;
-  if (me) say(me.signed_in ? `  platform: signed in as ${me.login}${me.member ? ', member' : ''}${me.admin ? ', administrator' : ''}\n` : '  platform: not signed in (/auth/login signs in)\n');
+  const me = await asked;
+  if (me) say(me.signed_in ? `  platform: signed in as ${me.login}${me.member ? ', member' : ''}${me.admin ? ', administrator' : ''}\n` : '  platform: not signed in\n');
 
   // ---- persistence (boot/store.mjs). This tab holds the "ucos-store" lock (oneTab above),
   // so no other tab has the database open: ?reset (empty the store first) is safe here too.

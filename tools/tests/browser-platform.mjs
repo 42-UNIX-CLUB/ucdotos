@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// UC.OS and the platform on one origin, in a real browser: the page asks who is signed in,
-// signing in is a visit to /auth/login, and after it the router reaches the internet
-// through the platform (the relay for a member, the proxy for anyone else signed in).
+// UC.OS and the platform on one origin, in a real browser: the page asks who is signed in;
+// signed out, it asks before booting, and "Sign in" there goes to /auth/login. After it the
+// router reaches the internet through the platform (the relay for a member, the proxy for
+// anyone else signed in).
 // Needs the platform running with this build's dist folder as its static folder and its
 // test sign-in provider (ucdotweb README, "Try it locally"), and the internet behind it.
 //   node tools/browser.mjs --at=http://127.0.0.1:8090 --build=build-NAME --script=tools/tests/browser-platform.mjs
@@ -21,7 +22,20 @@ export default async (t) => {
   // what the page wrote under the screen about the platform (boot/page.mjs says it there, not in the console)
   const said = async () => (/platform: [^\n]*/.exec(await t.eval("document.getElementById('log').textContent")) || [null])[0];
 
-  // nobody is signed in: a new browser profile has no session
+  // a real click in the middle of one of the buttons of the stop before boot
+  const press = async (id) => {
+    const r = await t.eval(`(() => { const b = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()`);
+    await t.click(Math.round(r[0]), Math.round(r[1]));
+  };
+  const asks = async (ms = 10000) => {
+    for (const t0 = Date.now(); Date.now() - t0 < ms; await t.sleep(100)) if (await t.eval('window.ucosSignIn === true && !window.ucos && !!document.getElementById("signin")').catch(() => false)) return true;
+    return false;
+  };
+
+  // nobody is signed in: a new browser profile has no session, and the page asks before booting
+  check('signed out, the page asks before booting', await asks());
+  await t.shot('platform-question');
+  await press('signin-skip');
   let line = await waitLog(/routerd: this host can carry: [^\n]*/, 0);
   check('signed out, the router has only fetch()', line && /HTTP on port 80/.test(line) && !/platform/.test(line), line);
   let told = await said();
@@ -31,9 +45,14 @@ export default async (t) => {
   check('signed out, this session cannot become root', await waitLog(/sudo-out rc=[1-9]/, 0, 5000), t.log.slice(-300));
   await t.shot('platform-signed-out');
 
-  // sign in: the provider answers at once in the test setup, and the platform sends the browser back to /
+  // sign in: the next visit asks again, "Sign in" goes to the platform; the provider answers
+  // at once in the test setup, and the platform sends the browser back to /
   let from = t.log.length;
-  await t.cdp('Page.navigate', { url: t.origin + '/auth/login' });
+  await t.cdp('Page.navigate', { url: await t.eval('location.href') });
+  await t.sleep(300);
+  check('the next visit asks again', await asks());
+  from = t.log.length;
+  await press('signin-go');
   line = await waitLog(/routerd: this host can carry: [^\n]*/, from, 20000);
   const me = await t.eval('window.ucosPlatform') || {};
   told = await said();
