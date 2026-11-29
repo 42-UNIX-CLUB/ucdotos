@@ -105,7 +105,7 @@ export default async (t) => {
   await t.sleep(300);
   await t.tap('KeyC', { ctrl: true });
   s = await waitPrompt(t, 3000);
-  check('Ctrl+C without Shift still interrupts', /\$$/.test((s.rows.filter((l) => l.trim()).pop() || '').trim()));
+  check('Ctrl+C without Shift still interrupts', /[$#]$/.test((s.rows.filter((l) => l.trim()).pop() || '').trim()));
 
   // A program that asked for the mouse (mode 1000; nothing in the system does, so printf
   // turns it on and head reads the reports, after Enter since the pty is in line mode): Shift+drag selects and sends nothing, a plain

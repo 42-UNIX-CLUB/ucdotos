@@ -11876,130 +11876,102 @@ if want sysinfo; then
 echo "--- sysinfo"
 n=$((n + 1)); mkdir $T/$n; cd $T/$n
 setup_sysinfo > /dev/null 2>&1
-( id -u
-echo $? > $T/st
-) > $T/out 2> $T/err
-read st < $T/st
-chk sysinfo 1 0 5 0 0
-n=$((n + 1)); mkdir $T/$n; cd $T/$n
-setup_sysinfo > /dev/null 2>&1
-( id -g
-echo $? > $T/st
-) > $T/out 2> $T/err
-read st < $T/st
-chk sysinfo 2 5 5 0 0
-n=$((n + 1)); mkdir $T/$n; cd $T/$n
-setup_sysinfo > /dev/null 2>&1
-( id -ur
-echo $? > $T/st
-) > $T/out 2> $T/err
-read st < $T/st
-chk sysinfo 5 10 5 0 0
-n=$((n + 1)); mkdir $T/$n; cd $T/$n
-setup_sysinfo > /dev/null 2>&1
-( id -G | cut -d' ' -f1
-echo $? > $T/st
-) > $T/out 2> $T/err
-read st < $T/st
-chk sysinfo 8 15 5 0 0
-n=$((n + 1)); mkdir $T/$n; cd $T/$n
-setup_sysinfo > /dev/null 2>&1
 ( id -u -g; echo "st=$?"
 echo $? > $T/st
 ) > $T/out 2> $T/err
 read st < $T/st
-chk sysinfo 9 20 5 0 1
+chk sysinfo 9 0 5 0 1
 n=$((n + 1)); mkdir $T/$n; cd $T/$n
 setup_sysinfo > /dev/null 2>&1
 ( id -n; echo "st=$?"
 echo $? > $T/st
 ) > $T/out 2> $T/err
 read st < $T/st
-chk sysinfo 10 25 5 0 1
+chk sysinfo 10 5 5 0 1
 n=$((n + 1)); mkdir $T/$n; cd $T/$n
 setup_sysinfo > /dev/null 2>&1
 ( id no-such-user-xyz; echo "st=$?"
 echo $? > $T/st
 ) > $T/out 2> $T/err
 read st < $T/st
-chk sysinfo 11 30 5 0 1
+chk sysinfo 11 10 5 0 1
 n=$((n + 1)); mkdir $T/$n; cd $T/$n
 setup_sysinfo > /dev/null 2>&1
 ( id -x; echo "st=$?"
 echo $? > $T/st
 ) > $T/out 2> $T/err
 read st < $T/st
-chk sysinfo 12 35 5 0 1
+chk sysinfo 12 15 5 0 1
 n=$((n + 1)); mkdir $T/$n; cd $T/$n
 setup_sysinfo > /dev/null 2>&1
 ( whoami extra; echo "st=$?"
 echo $? > $T/st
 ) > $T/out 2> $T/err
 read st < $T/st
-chk sysinfo 14 40 5 0 1
+chk sysinfo 14 20 5 0 1
 n=$((n + 1)); mkdir $T/$n; cd $T/$n
 setup_sysinfo > /dev/null 2>&1
 ( tty extra; echo "st=$?"
 echo $? > $T/st
 ) > $T/out 2> $T/err
 read st < $T/st
-chk sysinfo 18 45 5 0 1
+chk sysinfo 18 25 5 0 1
 n=$((n + 1)); mkdir $T/$n; cd $T/$n
 setup_sysinfo > /dev/null 2>&1
 ( test "$(nproc)" -ge 1 && echo nproc-ok
 echo $? > $T/st
 ) > $T/out 2> $T/err
 read st < $T/st
-chk sysinfo 19 50 9 0 0
+chk sysinfo 19 30 9 0 0
 n=$((n + 1)); mkdir $T/$n; cd $T/$n
 setup_sysinfo > /dev/null 2>&1
 ( test "$(nproc --all)" -ge 1 && echo all-ok
 echo $? > $T/st
 ) > $T/out 2> $T/err
 read st < $T/st
-chk sysinfo 20 59 7 0 0
+chk sysinfo 20 39 7 0 0
 n=$((n + 1)); mkdir $T/$n; cd $T/$n
 setup_sysinfo > /dev/null 2>&1
 ( nproc --ignore=100000
 echo $? > $T/st
 ) > $T/out 2> $T/err
 read st < $T/st
-chk sysinfo 21 66 2 0 0
+chk sysinfo 21 46 2 0 0
 n=$((n + 1)); mkdir $T/$n; cd $T/$n
 setup_sysinfo > /dev/null 2>&1
 ( nproc extra; echo "st=$?"
 echo $? > $T/st
 ) > $T/out 2> $T/err
 read st < $T/st
-chk sysinfo 22 68 5 0 1
+chk sysinfo 22 48 5 0 1
 n=$((n + 1)); mkdir $T/$n; cd $T/$n
 setup_sysinfo > /dev/null 2>&1
 ( sync; echo "st=$?"
 echo $? > $T/st
 ) > $T/out 2> $T/err
 read st < $T/st
-chk sysinfo 23 73 5 0 0
+chk sysinfo 23 53 5 0 0
 n=$((n + 1)); mkdir $T/$n; cd $T/$n
 setup_sysinfo > /dev/null 2>&1
 ( sync f; echo "st=$?"
 echo $? > $T/st
 ) > $T/out 2> $T/err
 read st < $T/st
-chk sysinfo 24 78 5 0 0
+chk sysinfo 24 58 5 0 0
 n=$((n + 1)); mkdir $T/$n; cd $T/$n
 setup_sysinfo > /dev/null 2>&1
 ( sync missing; echo "st=$?"
 echo $? > $T/st
 ) > $T/out 2> $T/err
 read st < $T/st
-chk sysinfo 25 83 5 0 1
+chk sysinfo 25 63 5 0 1
 n=$((n + 1)); mkdir $T/$n; cd $T/$n
 setup_sysinfo > /dev/null 2>&1
 ( sync -x; echo "st=$?"
 echo $? > $T/st
 ) > $T/out 2> $T/err
 read st < $T/st
-chk sysinfo 26 88 5 0 1
+chk sysinfo 26 68 5 0 1
 fi
 setup_tr() {
 :

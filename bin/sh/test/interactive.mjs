@@ -178,11 +178,14 @@ export default async (t) => {
   sc = await screen(t);
   check('seq 1 50000 | grep 7 | wc -l', sc.lines.includes('17195'), text(sc).slice(-200));
 
-  await run(t, 'clear; ls /bin', 800);
+  // 24 names of one length: the listing does not change when /bin grows, and it still fits
+  // the screen when the window is narrow (further down)
+  await run(t, 'mkdir /tmp/cols; i=10; while [ $i -lt 34 ]; do : > /tmp/cols/entry-$i; i=$((i + 1)); done', 800);
+  await run(t, 'clear; ls /tmp/cols', 800);
   sc = await screen(t);
   const lsLines = sc.lines.filter((l) => l.length && !l.startsWith(PROMPT));
-  check('ls /bin uses several columns', lsLines.length > 0 && lsLines.length < 20 && lsLines[0].split(/\s+/).length > 3, `${lsLines.length} lines`);
-  check('ls /bin fits the width', lsLines.every((l) => l.length <= sc.cols), `cols ${sc.cols}`);
+  check('ls uses several columns', lsLines.length > 0 && lsLines.length < 24 && lsLines[0].split(/\s+/).length > 3, `${lsLines.length} lines for 24 names`);
+  check('ls fits the width', lsLines.every((l) => l.length <= sc.cols), `cols ${sc.cols}`);
   t.shot('i06-ls-wide');
   await run(t, 'clear; ls -la ~', 800);
   sc = await screen(t);
@@ -217,7 +220,7 @@ export default async (t) => {
   t.shot('i11-three-terminals');
   t.resize(900, 720);
   await t.sleep(1500);
-  await run(t, 'clear; ls /bin', 1000);
+  await run(t, 'clear; ls /tmp/cols', 1000);
   sc = await screen(t);
   const narrow = sc.lines.filter((l) => l.length && !l.startsWith(PROMPT));
   check('narrow window: ls fits', sc.cols > 0 && narrow.every((l) => l.length <= sc.cols), `cols ${sc.cols}`);
