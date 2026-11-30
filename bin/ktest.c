@@ -1127,6 +1127,27 @@ int main(int argc, char **argv) {
   CHECK("open missing -> ENOENT", open("/nope", O_RDONLY) == -1 && errno == ENOENT);
   CHECK("O_EXCL -> EEXIST", open("/tmp/a.txt", O_CREAT | O_EXCL | O_WRONLY, 0644) == -1 && errno == EEXIST);
   CHECK("bad pointer -> EFAULT", write(1, (void *)0x7ffffff0, 4) == -1 && errno == EFAULT);
+  { /* the range test of the copies between the kernel and a program (it is in the copy shim,
+     * boot/host.mjs): both directions, address 0, and the edges of this program's memory */
+#define MEM_END ((unsigned char *)((unsigned long)__builtin_wasm_memory_size(0) << 16))
+    volatile unsigned long zero = 0, high = 0xfffffffeul;
+    unsigned char keep[4];
+    int ep[2];
+    CHECK("copies: a pipe for the checks", pipe(ep) == 0);
+    CHECK("copy in: address 0 -> EFAULT", write(ep[1], (void *)zero, 4) == -1 && errno == EFAULT);
+    CHECK("copy in: past the end of memory -> EFAULT", write(ep[1], MEM_END, 4) == -1 && errno == EFAULT);
+    CHECK("copy in: a range that crosses the end -> EFAULT", write(ep[1], MEM_END - 2, 4) == -1 && errno == EFAULT);
+    CHECK("copy in: a range that wraps past 4 GiB -> EFAULT", write(ep[1], (void *)high, 4) == -1 && errno == EFAULT);
+    CHECK("copy in: the last 4 bytes of memory", write(ep[1], MEM_END - 4, 4) == 4);
+    CHECK("copy out: address 0 -> EFAULT", read(ep[0], (void *)zero, 4) == -1 && errno == EFAULT);
+    CHECK("copy out: past the end of memory -> EFAULT", read(ep[0], MEM_END, 4) == -1 && errno == EFAULT);
+    CHECK("copy out: a range that crosses the end -> EFAULT", read(ep[0], MEM_END - 2, 4) == -1 && errno == EFAULT);
+    CHECK("copy out: a range that wraps past 4 GiB -> EFAULT", read(ep[0], (void *)high, 4) == -1 && errno == EFAULT);
+    memcpy(keep, MEM_END - 4, 4); /* the pipe holds these same 4 bytes */
+    CHECK("copy out: the last 4 bytes of memory; the refused reads took nothing", read(ep[0], MEM_END - 4, 4) == 4 && !memcmp(MEM_END - 4, keep, 4));
+    close(ep[0]); close(ep[1]);
+#undef MEM_END
+  }
   CHECK("bad fd -> EBADF", read(31, buf, 1) == -1 && errno == EBADF);
   CHECK("mkdir", mkdir("/tmp/d", 0755) == 0 && stat("/tmp/d", &st) == 0 && S_ISDIR(st.st_mode));
   CHECK("chdir + getcwd", chdir("/tmp/d") == 0 && getcwd(buf, sizeof buf) && !strcmp(buf, "/tmp/d"));

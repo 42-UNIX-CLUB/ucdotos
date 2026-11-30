@@ -11,15 +11,11 @@ int user_ok(u32 addr, u32 len) {
 }
 int copy_from_user(void *kdst, u32 usrc, u32 len) {
   if (!len) return 0;
-  if (!user_ok(usrc, len)) return -EFAULT;
-  cur->copy_in((u32)(usize)kdst, usrc, len);
-  return 0;
+  return cur->copy_in((u32)(usize)kdst, usrc, len); /* the shim checks the range */
 }
 int copy_to_user(u32 udst, const void *ksrc, u32 len) {
   if (!len) return 0;
-  if (!user_ok(udst, len)) return -EFAULT;
-  cur->copy_out(udst, (u32)(usize)ksrc, len);
-  return 0;
+  return cur->copy_out(udst, (u32)(usize)ksrc, len); /* the shim checks the range */
 }
 int str_from_user(char *kdst, u32 usrc, u32 cap) {
   if (!usrc) return -EFAULT;

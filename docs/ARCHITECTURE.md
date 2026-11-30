@@ -410,10 +410,14 @@ migration keeping 2 MiB of an 11 MiB memory paused the program for about 2 ms.
 - **User memory access.** The kernel cannot address another instance's memory directly.
   Per process, the host instantiates `SHIM`, a module that imports two memories (kernel
   `k`, process `p`) and exports `i(kdst, usrc, len)`, `o(udst, ksrc, len)` and `s()`
-  (process size in pages). The kernel calls them through function pointers:
-  `copy_from_user`, `copy_to_user`, `str_from_user` in `kernel/proc.c`. Each checks the
-  range against `s()` first and returns `-EFAULT`, because a trap inside the kernel
-  would leave its stack pointer wrong.
+  (process size in pages). The kernel calls them through function pointers. `i` and `o`
+  check the process-side range themselves (address not 0, address plus length within the
+  process memory, computed in 64 bits) and return 0, or `-EFAULT` (-14) without copying.
+  `copy_from_user` and `copy_to_user` in `kernel/proc.c` return the shim's result, so a
+  copy is one call into the shim. A bad range must never trap inside the kernel, which
+  would leave its stack pointer wrong. `user_ok()` (a check against `s()`) remains for the
+  other callers: `str_from_user` and the string copies, `pmigrate`, `getrandom`,
+  `reg_write`.
 - A buggy program cannot corrupt the kernel or another program. Hostile code is not a
   design goal; nobody has audited it for that.
 - There is no shared memory between processes. Pixels and data move by copying through

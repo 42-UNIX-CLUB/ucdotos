@@ -299,6 +299,24 @@ int main(int argc, char **argv) {
     if (p == 0) _exit(11);
     CHECK("vfork then _exit", status_of(p) == 11);
   }
+  { /* a forked child has its own copy shim: its copies work, and a bad range is refused, not a trap */
+    pid_t p = fork();
+    if (p == 0) {
+      int ep[2], bad = 0;
+      char four[4];
+      volatile unsigned long zero = 0;
+      unsigned char *end = (unsigned char *)((unsigned long)__builtin_wasm_memory_size(0) << 16);
+      if (pipe(ep)) _exit(40);
+      if (write(ep[1], "fork", 4) != 4) bad |= 1;
+      if (write(ep[1], (void *)zero, 4) != -1 || errno != EFAULT) bad |= 2;
+      if (write(ep[1], end - 2, 4) != -1 || errno != EFAULT) bad |= 4;
+      if (read(ep[0], (void *)zero, 4) != -1 || errno != EFAULT) bad |= 8;
+      if (read(ep[0], end - 2, 4) != -1 || errno != EFAULT) bad |= 16;
+      if (read(ep[0], four, 4) != 4 || memcmp(four, "fork", 4)) bad |= 32;
+      _exit(bad);
+    }
+    CHECK("a forked child's copies: good ones work, a bad range gives EFAULT (in and out)", status_of(p) == 0);
+  }
   { /* 100 forks: memory returns */
     long before = claimed();
     int bad = 0;
