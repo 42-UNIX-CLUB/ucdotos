@@ -192,7 +192,7 @@ static int timeit(int n, char *in, char **argv) {
     int fd = strcmp(in, "-") ? open(in, O_RDONLY) : -1;
     int map[3] = {fd, nul, -1};
     double t0 = now_ms();
-    int st, pid = spawn(argv[0], argv, 0, map);
+    int st = -1, pid = spawn(argv[0], argv, 0, map);
     if (fd >= 0) close(fd);
     if (pid < 0 || waitpid(pid, &st, 0) != pid || st != 0) { printf("wproto time: %s failed (status %d)\n", argv[0], st); return 1; }
     double dt = now_ms() - t0;
