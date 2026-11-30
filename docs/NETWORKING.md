@@ -48,7 +48,8 @@ service) that serves the page from the same origin, and on who is signed in to i
 the page asks `/api/me`. Without a platform (any static host, a 404 or an answer that is
 not JSON) nothing changes from the table below. With one:
 
-- **Nobody signed in:** as the table says.
+- **Nobody signed in:** the page first offers to sign in (a box with "Sign in" and
+  "Continue without", ARCHITECTURE.md section 5); without signing in, as the table says.
 - **Signed in:** HTTP as before, and when the direct `fetch()` fails (usually CORS), the
   request goes again through the platform's proxy, if the host is on the platform's list
   (GET, HEAD and POST). A host that answered through the proxy is asked there first for
@@ -117,19 +118,19 @@ content), the upgrade from http to https, and DNS over HTTPS. Those were checked
 answers `200 OK` with its data, example.com gets the 502 with the reason, port 22 is
 refused and `ping 1.1.1.1` reports the host unreachable. Not tried: Firefox, Safari.
 
-The platform link (2026-11-27): `platform-local` (27 checks, in `make test`) runs a
-stand-in platform in Node, offline: the proxy, the token, a Wisp relay with a credit of 4;
-it moved 3 MiB down and 1,000,000 bytes up through the relay with identical SHA-256, three
-streams at once, survived a dropped relay, never saw more data packets than the credit, and
-failed a connection after the wait when a relay accepted the WebSocket and then said nothing.
-Against a local instance of the platform with its test sign-in: `tools/tests/platform.mjs`
-9 of 9; `tools/tests/browser-platform.mjs` in Chromium 12 of 12 as a member and 10 of 10 as
-a signed-in non-member; Debian's `Release` file (139,311 bytes with headers) came through
-the relay and the signed `InRelease` through the proxy. Not tested: the deployed site, TLS
-on port 443 from inside UC.OS (there is no TLS client), UDP (the relay carries TCP only),
-Firefox and Safari, and a session that expires while UC.OS runs (by the code: the proxy
-then answers "signed-out", so the program gets the direct failure, and new relay
-connections get `ENETUNREACH`).
+The platform link (2026-11-27): `platform-local` (27 checks, in `make test`) runs a stand-in
+platform in Node, offline: the proxy, the token, a Wisp relay with a credit of 4; it moved 3
+MiB down and 1,000,000 bytes up through the relay with identical SHA-256, three streams at
+once, survived a dropped relay, never saw more data packets than the credit, and failed a
+connection after the wait when a relay accepted the WebSocket and then said nothing. Against
+a local instance of the platform with its test sign-in: `tools/tests/platform.mjs` 9 of 9;
+`tools/tests/browser-platform.mjs` in Chromium (2026-11-29, with the sign-in stop) 14 of 14
+as a member and 12 of 12 as a signed-in non-member; Debian's `Release` file (139,311 bytes
+with headers) came through the relay and the signed `InRelease` through the proxy. Not
+tested: the deployed site, TLS on port 443 from inside UC.OS (there is no TLS client), UDP
+(the relay carries TCP only), Firefox and Safari, and a session that expires while UC.OS
+runs (by the code: the proxy then answers "signed-out", so the program gets the direct
+failure, and new relay connections get `ENETUNREACH`).
 
 There is no web client program yet: requests above were typed by hand with `printf ... | nc`.
 
