@@ -136,7 +136,9 @@ long fs_openat(int dirfd, u32 upath, int flags, int mode) {
     struct file *f;
     int acc = flags & O_ACCMODE;
     if (!S_ISREG(i->mode) && !(S_ISDIR(i->mode) && acc == O_RDONLY)) return open_nd(&nd, flags, mode);
-    if (vfs_enforce >= 2 && (err = vfs_may(i, acc == O_RDONLY ? 4 : acc == O_WRONLY ? 2 : 6))) return err;
+    /* as vfs_walk does for directories: a file every class may open this way needs no further test */
+    u32 need = (acc == O_RDONLY ? 4 : acc == O_WRONLY ? 2 : 6) * 0111;
+    if ((i->mode & need) != need && (err = vfs_may(i, need & 7))) return err;
     f = file_new(S_ISREG(i->mode) ? &reg_fops : &dir_fops, i, flags, NULL);
     return f ? install(f, flags) : -ENOMEM;
   }
