@@ -3,18 +3,22 @@
 %setup
 : > f
 %cases
-id -u
-id -g
+# not the same in UC.OS: the suite runs there as root, on the host as an ordinary user
+@noos id -u
+# not the same in UC.OS: the suite runs there as root, on the host as an ordinary user
+@noos id -g
 # not in UC.OS yet: no /etc/passwd or /etc/group in the image
 @noos id -un
 # not in UC.OS yet: no /etc/passwd or /etc/group in the image
 @noos id -gn
-id -ur
+# not the same in UC.OS: the suite runs there as root, on the host as an ordinary user
+@noos id -ur
 # not in UC.OS yet: no /etc/passwd or /etc/group in the image
 @noos id -u -n
 # not in UC.OS yet: no /etc/passwd or /etc/group in the image
 @noos id | cut -d' ' -f1-2
-id -G | cut -d' ' -f1
+# not the same in UC.OS: the suite runs there as root, on the host as an ordinary user
+@noos id -G | cut -d' ' -f1
 id -u -g; echo "st=$?"
 id -n; echo "st=$?"
 id no-such-user-xyz; echo "st=$?"
