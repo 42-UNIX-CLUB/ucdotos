@@ -74,11 +74,27 @@ export async function openSettings(archive, password) {
   }
 }
 
-async function buildIdentity(kernel, initrd) {
-  const digests = await Promise.all([kernel, initrd].map(data => crypto.subtle.digest('SHA-256', data)));
-  const id = new Uint8Array(BUILD_ID_SIZE);
-  digests.forEach((digest, slot) => id.set(new Uint8Array(digest), slot * 32));
-  return id;
+// SHA-256 of a large array, off the page's thread. The array is given away: it is empty
+// here afterwards. It is given only once the worker has said that it runs, so where a
+// worker cannot be made or started the bytes are still here and the hash is done here.
+function hashAway(data) {
+  return new Promise((resolve, reject) => {
+    let worker, url, given = false;
+    const here = () => { crypto.subtle.digest('SHA-256', data).then(resolve, reject); };
+    try {
+      url = URL.createObjectURL(new Blob(['onmessage = async (e) => { postMessage(await crypto.subtle.digest("SHA-256", e.data)); close(); }; postMessage(0);'], { type: 'text/javascript' }));
+      worker = new Worker(url);
+    } catch { if (url) URL.revokeObjectURL(url); here(); return; }
+    const end = () => { worker.terminate(); URL.revokeObjectURL(url); };
+    worker.onmessage = (e) => {
+      if (e.data instanceof ArrayBuffer) { end(); resolve(e.data); return; }
+      given = true;
+      const whole = data.byteOffset === 0 && data.byteLength === data.buffer.byteLength;
+      if (whole) worker.postMessage(data.buffer, [data.buffer]);
+      else worker.postMessage(data.slice().buffer);
+    };
+    worker.onerror = () => { end(); if (given) reject(new Error('Could not compute the build identity.')); else here(); };
+  });
 }
 
 async function sealSystem(store, password, identity) {
@@ -126,8 +142,27 @@ export function settingsDialog(sys, store, canvas, kernel, initrd) {
   const closeButton = form.elements['close'];
   const canEncrypt = !!globalThis.crypto?.subtle;
   const systemButton = form.querySelector('button[value=system]');
-  let buildId;
-  const identity = () => buildId ??= buildIdentity(kernel, initrd);
+  // The build identity is hashed once, a second after the start, and not at the first
+  // backup: a closure that kept the image for later would hold all of it (about 13 MB) for
+  // as long as the page lives. The image goes to a worker that ends after the one hash,
+  // because the hash of that many bytes stops the page for several frames when it is asked
+  // for here; and not at the start, where even starting the worker delays the first frame.
+  // The kernel has its own copy by now, so nothing else reads these bytes.
+  let image = [kernel, initrd], buildId = null;
+  const identity = () => {
+    if (buildId) return buildId;
+    const [k, i] = image;
+    image = null;
+    buildId = Promise.all([crypto.subtle.digest('SHA-256', k), hashAway(i)]).then((digests) => {
+      const id = new Uint8Array(BUILD_ID_SIZE);
+      digests.forEach((digest, slot) => id.set(new Uint8Array(digest), slot * 32));
+      return id;
+    });
+    buildId.catch(() => {});
+    return buildId;
+  };
+  if (canEncrypt) setTimeout(identity, 1000);
+  else image = null;
 
   function updateControls() {
     exportButton.disabled = busy || !canEncrypt;
