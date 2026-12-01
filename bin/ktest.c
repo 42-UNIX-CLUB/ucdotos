@@ -1347,6 +1347,32 @@ int main(int argc, char **argv) {
   CHECK("2 MiB through a socket, in order", total == 32 * 65536 && good);
   CHECK("socket client exit", waitpid(pid, &status, 0) == pid && WEXITSTATUS(status) == 0);
   close(cs); close(ls);
+  { /* a connection's buffer starts small and grows as bytes queue up, to 512 KiB */
+    static unsigned char qb[7001];
+    int l2 = __syscall3(SYS_socket, 1, 1, 0), c2 = __syscall3(SYS_socket, 1, 1, 0), a2 = -1;
+    struct { unsigned short fam; char path[108]; } ad2 = {1, "/tmp/grow.sock"};
+    int okq = l2 >= 0 && c2 >= 0 && __syscall3(SYS_bind, l2, &ad2, sizeof ad2) == 0 && __syscall2(SYS_listen, l2, 2) == 0
+      && __syscall3(SYS_connect, c2, &ad2, sizeof ad2) == 0 && (a2 = __syscall1(SYS_accept, l2)) >= 0;
+    unsigned sent = 0, got = 0; long w;
+    for (int j = 0; j < 3000; j++) qb[j] = (unsigned char)(j * 13);
+    okq = okq && write(c2, qb, 3000) == 3000 && read(a2, qb, 1000) == 1000; /* the queue no longer starts at the front */
+    sent = 3000; got = 1000;
+    while (okq) {
+      for (int j = 0; j < 7001; j++) qb[j] = (unsigned char)((sent + j) * 13);
+      w = __syscall6(SYS_sendto, c2, (long)qb, 7001, 0x40 /* MSG_DONTWAIT */, 0, 0);
+      if (w <= 0) break;
+      sent += w;
+    }
+    CHECK("a socket queues 512 KiB without a reader, then EAGAIN", okq && w == -EAGAIN && sent - got == 512 * 1024);
+    while (okq && got < sent) {
+      r = read(a2, qb, sizeof qb);
+      if (r <= 0) { okq = 0; break; }
+      for (int j = 0; j < r; j++) okq &= qb[j] == (unsigned char)((got + j) * 13);
+      got += r;
+    }
+    CHECK("every queued byte arrives in order", okq && got == sent);
+    close(a2); close(c2); close(l2); unlink("/tmp/grow.sock");
+  }
   int s2 = __syscall3(SYS_socket, 1, 1, 0);
   CHECK("connect with no listener -> ECONNREFUSED", __syscall3(SYS_connect, s2, &addr, sizeof addr) == -ECONNREFUSED);
   close(s2);
@@ -1411,6 +1437,37 @@ int main(int argc, char **argv) {
   CHECK("input: the resize event from boot", evfd >= 0 && read(evfd, ev, sizeof ev) == sizeof ev && ev[0].type == 4 && ev[0].code == 0x11 && (unsigned)ev[0].value == ((vinfo[0] << 16) | vinfo[1]) && ev[1].type == 0);
   CHECK("input: empty queue -> EAGAIN", read(evfd, ev, sizeof ev) == -1 && errno == EAGAIN);
   close(evfd);
+
+  /* ---- files that grow: two in turn (each is in the other's way), then one alone ---- */
+  {
+    static unsigned char gw[3000], gr[3000];
+    int ga = open("/tmp/grow-a", O_RDWR | O_CREAT | O_TRUNC, 0644), gb = open("/tmp/grow-b", O_RDWR | O_CREAT | O_TRUNC, 0644);
+    int okw = ga >= 0 && gb >= 0, okr = 1, n;
+    for (n = 0; okw && n < 140; n++) {
+      for (int j = 0; j < 3000; j++) gw[j] = (unsigned char)(n * 7 + j);
+      okw = write(ga, gw, 3000) == 3000;
+      for (int j = 0; j < 3000; j++) gw[j] = (unsigned char)(n * 11 + j * 3);
+      okw = okw && write(gb, gw, 3000) == 3000;
+    }
+    CHECK("two files grown in turn to 420,000 bytes each", okw && fstat(ga, &st) == 0 && st.st_size == 420000 && fstat(gb, &st) == 0 && st.st_size == 420000);
+    lseek(ga, 0, SEEK_SET); lseek(gb, 0, SEEK_SET);
+    for (n = 0; okr && n < 140; n++) {
+      okr = read(ga, gr, 3000) == 3000;
+      for (int j = 0; okr && j < 3000; j++) okr = gr[j] == (unsigned char)(n * 7 + j);
+      okr = okr && read(gb, gr, 3000) == 3000;
+      for (int j = 0; okr && j < 3000; j++) okr = gr[j] == (unsigned char)(n * 11 + j * 3);
+    }
+    CHECK("both hold every byte written, in order", okr);
+    close(gb); unlink("/tmp/grow-b");
+    okw = ftruncate(ga, 3000000) == 0 && __syscall4(SYS_pread64, ga, gr, 3000, 2990000) == 3000;
+    for (int j = 0; okw && j < 3000; j++) okw = gr[j] == 0;
+    okw = okw && __syscall4(SYS_pread64, ga, gr, 3000, 417000) == 3000;
+    for (int j = 0; okw && j < 3000; j++) okw = gr[j] == (unsigned char)(139 * 7 + j);
+    CHECK("ftruncate to 3,000,000: the old bytes stay, the new ones are 0", okw);
+    okw = __syscall4(SYS_pwrite64, ga, "end", 3, 5999997) == 3 && fstat(ga, &st) == 0 && st.st_size == 6000000 && __syscall4(SYS_pread64, ga, gr, 6, 5999994) == 6 && !memcmp(gr, "\0\0\0end", 6);
+    CHECK("a write far past the end grows the file to 6,000,000", okw);
+    close(ga); unlink("/tmp/grow-a");
+  }
 
   /* ---- hardening: regression checks for bugs found by audit and by kfuzz ---- */
   {

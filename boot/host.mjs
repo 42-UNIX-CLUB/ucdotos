@@ -154,6 +154,14 @@ export async function boot({ kernel, initrd, cmdline = '', screen = null, log = 
   const procs = new Map();        // pid -> { pid, dead, wake, timer, slot }
   const modules = new Map();      // cache of compiled programs
   const freeSlots = [];
+  // A slot given back is emptied first: a shim left in the table keeps the dead process's
+  // memory reachable, and the engine cannot collect it until another process takes the slot.
+  function freeSlot(P) {
+    if (P.slot === undefined) return;
+    table.set(P.slot, null); table.set(P.slot + 1, null); table.set(P.slot + 2, null);
+    freeSlots.push(P.slot);
+    P.slot = undefined;
+  }
   let k, table;
   const mem = () => new Uint8Array(k.memory.buffer);
   const rnd = new Uint32Array(1);
@@ -217,7 +225,7 @@ export async function boot({ kernel, initrd, cmdline = '', screen = null, log = 
       if (!P) return;
       procs.delete(pid);
       stop(P);
-      if (P.slot !== undefined) freeSlots.push(P.slot);
+      freeSlot(P);
       if (procs.size === 0) queueMicrotask(() => { if (procs.size === 0) onIdle(); });
     },
     spawn(pid, ptr, len, cacheable) {
@@ -255,7 +263,7 @@ export async function boot({ kernel, initrd, cmdline = '', screen = null, log = 
         attach(P);
       } catch (e) {
         if (debug) log(`[host] clone of pid ${ppid} failed: ${e && e.message}\n`);
-        if (P.slot !== undefined) freeSlots.push(P.slot);
+        freeSlot(P);
         return -12;
       }
       procs.set(cpid, P);
