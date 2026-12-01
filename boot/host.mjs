@@ -115,9 +115,10 @@ export function checkSupport() {
 // remote(url): how remote files are fetched (kernel/remote.c); a Promise of a fetch Response.
 // The page passes fetch relative to its own folder; the Node tools read the build directory.
 // onClipboard(text): the clipboard (clipd) has text for the computer's clipboard.
-export async function boot({ kernel, initrd, cmdline = '', screen = null, log = () => {}, onIdle = () => {}, onFrame = () => {}, onPointerLock = () => {}, onClipboard = () => {}, debug = false, extend = null, store = null, storeFlags = 0, sound = {}, net = {}, remote = (url) => fetch(url) }) {
+// onSelection(text): text selected in UC.OS, for the computer's primary selection.
+export async function boot({ kernel, initrd, cmdline = '', screen = null, log = () => {}, onIdle = () => {}, onFrame = () => {}, onPointerLock = () => {}, onClipboard = () => {}, onSelection = () => {}, debug = false, extend = null, store = null, storeFlags = 0, sound = {}, net = {}, remote = (url) => fetch(url) }) {
   const dec = new TextDecoder();
-  let clipParts = null, clipLast = null; // pieces of the text on its way out, and the last whole one
+  let clipParts = null, clipLast = null, selLast = null; // pieces of the text on its way out, the last whole one, the last selection
   // What the device reports, for sysinfo. Browsers that do not say get a 4 GiB default.
   const deviceMemory = ((globalThis.navigator && globalThis.navigator.deviceMemory) || 4) * 2 ** 30;
   // yieldTask(f): run f after one turn of the event loop, without the 4 ms clamp that
@@ -213,8 +214,8 @@ export async function boot({ kernel, initrd, cmdline = '', screen = null, log = 
       let o = 0;
       for (const a of clipParts) { all.set(a, o); o += a.length; }
       clipParts = null;
-      clipLast = new TextDecoder().decode(all);
-      onClipboard(clipLast);
+      const text = new TextDecoder().decode(all);
+      if (flags & 8) { selLast = text; onSelection(text); } else { clipLast = text; onClipboard(text); }
     },
     wake(pid) {
       const P = procs.get(pid);
@@ -489,6 +490,8 @@ export async function boot({ kernel, initrd, cmdline = '', screen = null, log = 
     importFile,
     // The last text the clipboard sent out for the computer's clipboard (tests read it).
     get clipboardOut() { return clipLast; },
+    // The last text sent out for the computer's primary selection (tests read it).
+    get selectionOut() { return selLast; },
     // Text pasted into the page: becomes /dev/hostclip's next record (clipd adds it to the
     // clipboard). At most 1 MiB of UTF-8. Returns false if it was not taken.
     hostPaste(str) {

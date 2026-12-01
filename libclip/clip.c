@@ -83,3 +83,4 @@ int clip_list(char **text, size_t *len) { return call(CLIP_LIST, 0, NULL, 0, tex
 int clip_select(int index) { return call(CLIP_SELECT, (unsigned)index, NULL, 0, NULL, NULL); }
 int clip_remove(int index) { return call(CLIP_REMOVE, (unsigned)index, NULL, 0, NULL, NULL); }
 int clip_clear(void) { return call(CLIP_CLEAR, 0, NULL, 0, NULL, NULL); }
+int clip_primary(const void *data, size_t len) { return call(CLIP_PRIMARY, 0, data, len, NULL, NULL); }
