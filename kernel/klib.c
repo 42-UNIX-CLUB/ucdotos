@@ -89,4 +89,34 @@ void *krealloc(void *p, usize n) {
   kfree(p);
   return q;
 }
+/* Grow the block at p where it is, to hold n bytes: with the free block right after it, and
+ * with memory.grow when that free space (or p itself) ends the heap. Returns 1, or 0 when the
+ * block cannot grow in place; nothing has changed then. */
+int kextend(void *p, usize n) {
+  if (n > 0x7fffffff) return 0;
+  struct blk *b = (struct blk *)((u8 *)p - HDR);
+  u32 have = b->size & ~1u, need = (n + HDR + 15) & ~15u;
+  if (need <= have) return 1;
+  u8 *after = (u8 *)b + have;
+  struct blk **pp = &free_list, *nx = NULL;
+  for (struct blk *f = free_list; f && (u8 *)f <= after; pp = &f->next_free, f = f->next_free)
+    if ((u8 *)f == after) { nx = f; break; }
+  u32 room = have + (nx ? nx->size : 0);
+  if (room < need) {
+    if ((u8 *)b + room != heap_end) return 0;
+    struct blk *g = grow(need - room);
+    if (!g) return 0;
+    room += g->size;
+  }
+  if (nx) *pp = nx->next_free;
+  used += room - have;
+  b->size = room | 1;
+  if (room - need >= 32) { /* give back what is left over */
+    b->size = need | 1;
+    struct blk *rest = (struct blk *)((u8 *)b + need);
+    rest->size = (room - need) | 1;
+    kfree((u8 *)rest + HDR);
+  }
+  return 1;
+}
 u32 kmem_used(void) { return used; }

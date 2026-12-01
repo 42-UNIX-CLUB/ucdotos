@@ -117,7 +117,10 @@ When the kernel calls `host.spawn(pid, ptr, len, cacheable)`:
    `block` is a `WebAssembly.Suspending` function created for this process.
 4. Instantiate a `SHIM` with the kernel's memory and the program's exported memory, put
    its three functions into the kernel's function table (three slots, recycled), and
-   tell the kernel with `proc_attach(pid, slot, slot+1, slot+2)`.
+   tell the kernel with `proc_attach(pid, slot, slot+1, slot+2)`. When the process exits
+   (or a clone fails), `freeSlot()` empties the three entries before the slot goes back on
+   the free list, so the dead process's memory is no longer reachable and can be collected.
+   An exec or a migrate hands the slot straight to the new instance.
 5. Call `WebAssembly.promising(program._start)()`.
 
 When that promise ends: a thrown `EXIT` symbol is the normal way out (see section 4).
@@ -397,7 +400,10 @@ migration keeping 2 MiB of an 11 MiB memory paused the program for about 2 ms.
 
 - The kernel has one linear memory. Its heap (`kernel/klib.c`) is a first-fit free list
   with coalescing, grown 1 MiB at a time with `memory.grow`. `kmalloc kzalloc krealloc
-  kfree`. wasm memory never shrinks.
+  kfree`. wasm memory never shrinks. A regular file that needs more room is first grown
+  where its block is (`kextend`: it takes the free block right after it, and grows the heap
+  when that block ends the heap), keeping room ahead of a quarter of the size, at most
+  64 KiB. Only when that is not possible does it move to a block twice as large and copy.
 - Each process has its own linear memory, exported as `memory`. Its `malloc`
   (`libc/src/malloc.c`) is the same allocator and grows its own memory with no system
   call, at least one 64 KiB page at a time. A request above 0x7fffffff bytes (PTRDIFF_MAX,
@@ -566,7 +572,10 @@ and polls `POLLHUP`; a terminal emulator closes its window then.
 `write`, `ppoll`, and `sendto`, `recvfrom`, `sendmsg`, `recvmsg` with flags (`MSG_NOSIGNAL`:
 a send to a peer that is gone gives `EPIPE` without `SIGPIPE`; otherwise such a send
 raises `SIGPIPE`, as on Linux). `connect` does not check write permission on the
-socket file (Linux does). 512 KiB buffer per direction, backlog 16, short writes, `-EPIPE` when
+socket file (Linux does). Each direction's receive buffer starts at 4 KiB and doubles as bytes
+queue up (the queued bytes move to the front of the larger buffer), up to 512 KiB; it does not
+shrink until the connection closes, and if the kernel has no memory for a larger buffer the
+write is short (`-ENOMEM` when the buffer is full). Backlog 16, short writes, `-EPIPE` when
 the peer is gone, `-ECONNREFUSED` with no listener (and when the backlog is full). A bound
 socket keeps its inode alive: unlinking the path while the socket is open is safe. No
 datagrams, no `socketpair`, no `accept4` (set close-on-exec with `fcntl` after `accept`).
@@ -1038,7 +1047,7 @@ How it maps onto UC.OS:
 | one `malloc` in a program | 0x7fffffff bytes | `MALLOC_MAX` in `libc/src/malloc.c` |
 | remote files and imports in progress / one imported file | 32 / 256 MiB | `NREMOTE`, `IMPORT_MAX` in `kernel/remote.c` |
 | ptys | 16 | `NPTY` |
-| pipe buffer / socket buffer | 64 KiB / 512 KiB per direction | |
+| pipe buffer / socket buffer | 64 KiB / 512 KiB per direction (a socket's starts at 4 KiB) | `SOCK_BUF`, `SOCK_FIRST` in `kernel/sock.c` |
 | sound streams (`/dev/dsp` opens) / buffer per stream | 8 / 512 bytes to 256 KiB (default 16 KiB) | `NSTREAM`, `BUF_MAX` in `audio.c` |
 | TCP buffers | 64 KiB send, 65535 bytes receive per connection | `SBUF`, `RBUF` in `tcp.c` |
 | UDP, raw, packet receive queue | 256 KiB per socket (`SO_RCVBUF`, up to 1 MiB) | `inet.c` |
