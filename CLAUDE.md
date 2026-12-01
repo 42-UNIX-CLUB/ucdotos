@@ -124,7 +124,7 @@ Component suites (terminal, window manager, editor, htop, fetch, Doom) are liste
 |---|---|---|
 | `abi/abi.h` | syscall numbers, errno, structs shared by kernel and programs | 230 |
 | `kernel/` | the kernel: `syscall.c proc.c fork.c signal.c vfs.c fs_sys.c procfs.c store.c pipe.c tty.c sock.c fb.c dev.c klib.c main.c audio.c remote.c`, and the network stack `net.h timer.c netif.c ip.c udp.c tcp.c inet.c hostnet.c` | 7,530 |
-| `boot/` | `host.mjs` (the machine), `audio.mjs` + `audio-worklet.js` (sound), `hostnet.mjs` (the router's way out), `page.mjs` + `index.html` (the page), `keys.mjs` (key codes), `store.mjs` (persistence) | 1,810 |
+| `boot/` | `host.mjs` (the machine), `audio.mjs` + `audio-worklet.js` (sound), `hostnet.mjs` (the router's way out), `page.mjs` + `index.html` (the page), `keys.mjs` (key codes), `store.mjs` (persistence), `settings.mjs` (backup and restore) | 2,330 |
 | `lib/` | `string.c`, `fmt.c` (vsnprintf): shared by kernel and libc; `mem.s` (kernel) and `umem.s` (libc): memcpy, memmove, memset | 530 |
 | `libc/` | our C library: `include/`, `src/`, `crt/crt0.c` | 5,440 |
 | `libgfx/` | `ttf.c` TrueType rasterizer, `gfx.c` 2D drawing | 1,830 |

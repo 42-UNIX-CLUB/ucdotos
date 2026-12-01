@@ -604,6 +604,14 @@ browser's file picker opened by Ctrl+Alt+O, is copied into `/home/user/Downloads
 first). At most 256 MiB. Nothing leaves the browser. A short note at the bottom of the
 page says what happened.
 
+**Backup and restore.** Ctrl+Alt+B opens a box on the page (`boot/settings.mjs`, with
+`boot/store.mjs`): with a password of at least 12 characters it exports the whole
+persisted file system, or only the desktop settings, to an encrypted file (a key derived
+with PBKDF2, SHA-256, 600,000 rounds, through the browser's `crypto.subtle`), and restores
+one. A system restore needs the same build and replaces the browser's stored layer in one
+transaction before UC.OS reloads; a wrong password changes nothing. Details:
+PERSISTENCE.md, "Browser backups"; how to use it: README.md.
+
 **Input.** `/dev/input/event0` delivers Linux evdev records
 `{ s64 sec; s64 usec; u16 type; u16 code; s32 value; }` (24 bytes):
 
