@@ -228,17 +228,24 @@ export function settingsDialog(sys, store, canvas, kernel, initrd) {
           return;
         }
         await store.saveSettings();
-        let mask = 0;
-        const sizes = files.map((data, slot) => {
-          if (data === null) return 0;
-          mask |= 1 << slot;
-          // The kernel lends a buffer for the slot. Ask first and look at the memory after:
-          // the request may grow the kernel's memory, which replaces sys.memory.buffer.
-          const buffer = sys.k.settings_write_buffer(slot);
-          if (!buffer) throw new Error('Not enough memory to replace the settings files.');
-          new Uint8Array(sys.memory.buffer, buffer, data.length).set(data);
-          return data.length;
-        });
+        let mask = 0, sizes;
+        try {
+          sizes = files.map((data, slot) => {
+            if (data === null) return 0;
+            mask |= 1 << slot;
+            // The kernel lends a buffer for the slot. Ask first and look at the memory after:
+            // the request may grow the kernel's memory, which replaces sys.memory.buffer.
+            const buffer = sys.k.settings_write_buffer(slot);
+            if (!buffer) throw new Error('Not enough memory to replace the settings files.');
+            new Uint8Array(sys.memory.buffer, buffer, data.length).set(data);
+            return data.length;
+          });
+        } catch (error) {
+          // Buffers already lent hold decrypted settings. An empty request writes nothing,
+          // and the kernel clears and frees them as after any other request.
+          sys.k.settings_write(0, 0, 0, 0, 0, 0, 0);
+          throw error;
+        }
         // settings_write clears the buffers and gives them back, whatever the result
         const result = sys.k.settings_write(mask, ...sizes);
         if (result) throw new Error('Could not replace the settings files (' + -result + '). Check that the configuration paths are regular files.');

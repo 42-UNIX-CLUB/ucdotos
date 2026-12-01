@@ -93,6 +93,26 @@ export default async (t) => {
   m = await sh('cat /home/user/bk.txt > /dev/console', /file-(one|two)/);
   check('after the refusals the file is unchanged', m && m[1] === 'two', m ? m[0] : 'no output');
 
+  // ---- a settings restore that fails halfway leaves no decrypted settings in the kernel ----
+  // The kernel has no buffer for the third file: the two already filled must be cleared.
+  await t.eval(`(() => {
+    const k = window.ucos.k; window.__lent = []; window.__realK = k;
+    window.ucos.k = Object.create(k, { settings_write_buffer: { value: (slot) => {
+      if (window.__lent.length >= 2) return 0;
+      const p = k.settings_write_buffer(slot); window.__lent.push(p); return p;
+    } } });
+  })()`);
+  await hook(true);
+  await press('import', PW, settings);
+  const left = await t.eval(`(() => {
+    const k = window.__realK; window.ucos.k = k;
+    // past the first 64 bytes, which the kernel's allocator may use in a freed block
+    return window.__lent.map((p) => new Uint8Array(k.memory.buffer, p + 64, 4096).some((b) => b)).join(',');
+  })()`);
+  check('a settings restore without memory for every file is refused', /Not enough memory/.test(await status()), await status());
+  check('and the buffers already filled are cleared', left === 'false,false', left);
+  await close();
+
   // ---- settings restore ----
   await hook(true);
   mark();
