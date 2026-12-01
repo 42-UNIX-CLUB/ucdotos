@@ -167,6 +167,7 @@ Component suites (terminal, window manager, editor, htop, fetch, Doom) are liste
 | `docs/NETWORKING.md` | you touch the network: what the router reaches, what a full connection still needs |
 | `docs/PERFORMANCE.md` | you measure or quote speed |
 | `docs/WORKER-PROCESSES.md` | you work on running processes off the main thread (study and prototypes; no design chosen) |
+| `docs/MEMORY-RESEARCH.md` | you work on memory: what browsers can give back, the prototypes and their figures, the open choices (study) |
 | `docs/BRAND.md` | you write any user-visible text or touch the look: palettes, fonts, voice, logo rules |
 | `docs/CC.md` | you work on the C compiler and linker inside UC.OS (`bin/cc/`, `bin/ld/`) |
 | `docs/VFS-NOTES.md` | you touch the file system: links, modes, owners, times, locks, `/proc` |
