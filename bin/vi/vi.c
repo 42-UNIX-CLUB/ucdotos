@@ -21,14 +21,26 @@ static Line **L;
 static int nl, lcap;
 static int buf_empty = 1; /* "--No lines in buffer--": written as 0 bytes */
 
+/* A line read from a file keeps its text in its own block, right after the struct, with no
+ * spare room: most lines of a file are never edited. The text moves to a block of its own
+ * the first time the line grows (ins_text). */
+#define INL(l) ((l)->s == (char *)((l) + 1))
 static Line *lnew(const char *s, int n) {
+  Line *l = malloc(sizeof *l + (n ? n : 1));
+  l->refs = 1; l->len = n; l->cap = n;
+  l->s = (char *)(l + 1);
+  if (n) memcpy(l->s, s, n);
+  return l;
+}
+/* The copy of a line made for an edit is about to change: it gets a separate text block with room. */
+static Line *lnew_edit(const char *s, int n) {
   Line *l = malloc(sizeof *l);
   l->refs = 1; l->len = n; l->cap = n + 16;
   l->s = malloc(l->cap);
   if (n) memcpy(l->s, s, n);
   return l;
 }
-static void lunref(Line *l) { if (--l->refs == 0) { free(l->s); free(l); } }
+static void lunref(Line *l) { if (--l->refs == 0) { if (!INL(l)) free(l->s); free(l); } }
 static void lreserve(int n) { if (n > lcap) { lcap = n * 2 + 16; L = realloc(L, lcap * sizeof *L); } }
 static int LEN(int y) { return L[y]->len; }
 static char *S(int y) { return L[y]->s; }
@@ -70,12 +82,16 @@ static void mark_dirty(void) { begin_change(); chg_dirty = 1; modified = 1; }
 static Line *lmut(int y) {
   mark_dirty();
   Line *l = L[y];
-  if (l->refs > 1) { Line *c = lnew(l->s, l->len); l->refs--; L[y] = c; l = c; }
+  if (l->refs > 1) { Line *c = lnew_edit(l->s, l->len); l->refs--; L[y] = c; l = c; }
   return l;
 }
 static void ins_text(int y, int x, const char *s, int n) {
   Line *l = lmut(y);
-  if (l->len + n + 1 > l->cap) { l->cap = (l->len + n) * 2 + 16; l->s = realloc(l->s, l->cap); }
+  if (l->len + n + 1 > l->cap) {
+    int cap = (l->len + n) * 2 + 16;
+    if (INL(l)) { char *t = malloc(cap); memcpy(t, l->s, l->len); l->s = t; } else l->s = realloc(l->s, cap);
+    l->cap = cap;
+  }
   memmove(l->s + x + n, l->s + x, l->len - x);
   memcpy(l->s + x, s, n);
   l->len += n;
