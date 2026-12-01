@@ -12,6 +12,20 @@ const BUILD_ID_SIZE = 64; // SHA-256 of the kernel followed by SHA-256 of the in
 const SALT_SIZE = 16, IV_SIZE = 12, TAG_SIZE = 16;
 const HEADER_SIZE = MAGIC.length + SALT_SIZE + IV_SIZE;
 
+// Base64 of a small file. Browsers before the Uint8Array methods (Chrome and Edge before
+// 140) get the same result from btoa and atob.
+function toBase64(bytes) {
+  if (bytes.toBase64) return bytes.toBase64();
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
+function fromBase64(text) {
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(text, { lastChunkHandling: 'strict' });
+  if (text.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(text)) throw new Error();
+  return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+}
+
 async function deriveKey(password, salt) {
   const material = await crypto.subtle.importKey('raw', encode.encode(password), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey(
@@ -53,7 +67,7 @@ async function decryptArchive(archive, password, magic, limit) {
 }
 
 export function sealSettings(files, password) {
-  const plaintext = encode.encode(JSON.stringify(files.map(file => file?.toBase64() ?? null)));
+  const plaintext = encode.encode(JSON.stringify(files.map(file => file ? toBase64(file) : null)));
   return sealArchive(MAGIC, plaintext, password);
 }
 
@@ -65,7 +79,7 @@ export async function openSettings(archive, password) {
     return files.map(file => {
       if (file === null) return null;
       if (typeof file !== 'string' || file.length > Math.ceil(FILE_LIMIT / 3) * 4) throw new Error();
-      const data = Uint8Array.fromBase64(file, { lastChunkHandling: 'strict' });
+      const data = fromBase64(file);
       if (data.length > FILE_LIMIT) throw new Error();
       return data;
     });
@@ -214,15 +228,26 @@ export function settingsDialog(sys, store, canvas, kernel, initrd) {
           return;
         }
         await store.saveSettings();
-        let mask = 0;
-        const sizes = files.map((data, slot) => {
-          if (data === null) return 0;
-          mask |= 1 << slot;
-          new Uint8Array(sys.memory.buffer, sys.k.settings_write_buffer(slot), FILE_LIMIT).set(data);
-          return data.length;
-        });
+        let mask = 0, sizes;
+        try {
+          sizes = files.map((data, slot) => {
+            if (data === null) return 0;
+            mask |= 1 << slot;
+            // The kernel lends a buffer for the slot. Ask first and look at the memory after:
+            // the request may grow the kernel's memory, which replaces sys.memory.buffer.
+            const buffer = sys.k.settings_write_buffer(slot);
+            if (!buffer) throw new Error('Not enough memory to replace the settings files.');
+            new Uint8Array(sys.memory.buffer, buffer, data.length).set(data);
+            return data.length;
+          });
+        } catch (error) {
+          // Buffers already lent hold decrypted settings. An empty request writes nothing,
+          // and the kernel clears and frees them as after any other request.
+          sys.k.settings_write(0, 0, 0, 0, 0, 0, 0);
+          throw error;
+        }
+        // settings_write clears the buffers and gives them back, whatever the result
         const result = sys.k.settings_write(mask, ...sizes);
-        sizes.forEach((size, slot) => new Uint8Array(sys.memory.buffer, sys.k.settings_write_buffer(slot), size).fill(0));
         if (result) throw new Error('Could not replace the settings files (' + -result + '). Check that the configuration paths are regular files.');
         await store.saveSettings();
         location.reload();

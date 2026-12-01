@@ -44,6 +44,8 @@ function blobOf(entries) {
 
 // A system backup contains the values and keys normally written by the kernel.
 // Check the record boundaries and directory graph before replacing persisted data.
+// A record key or a name (at most 260 bytes) as a string, to look it up in a Set or a Map.
+const keyOf = (b) => String.fromCharCode(...b);
 function backupRecords(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const records = [], seen = new Set(), anchors = [], names = new Map();
@@ -57,7 +59,7 @@ function backupRecords(bytes) {
     const part = data.subarray(offset);
     if (!part.length || part.length > 255 || part.includes(0) || part.includes(47)) invalid();
     if (part[0] === 46 && (part.length === 1 || (part.length === 2 && part[1] === 46))) invalid();
-    return part.toBase64();
+    return keyOf(part);
   };
   let format = false;
   for (let off = 0; off < bytes.length;) {
@@ -70,7 +72,7 @@ function backupRecords(bytes) {
     if (end > bytes.length) invalid();
     const key = bytes.subarray(off + 3, valueOffset);
     const val = bytes.subarray(valueOffset + 4, end);
-    const raw = key.toBase64();
+    const raw = keyOf(key);
     if (seen.has(raw)) invalid();
     seen.add(raw);
     const type = String.fromCharCode(key[0]);
