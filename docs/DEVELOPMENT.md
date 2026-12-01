@@ -133,7 +133,7 @@ first nine and fails if any check fails. Counts as of 2026-11-27.
 
 | Suite | Command | Passes at |
 |---|---|---|
-| kernel | `node tools/run.mjs --build=B --init=/bin/ktest` | `ktest: 344 checks, 0 failed` |
+| kernel | `node tools/run.mjs --build=B --init=/bin/ktest` | `ktest: 348 checks, 0 failed` |
 | kernel, in a session entitled to administration | `node tools/run.mjs --build=B --init=/bin/ktest --args=users --admin` | `ktest: 61 checks, 0 failed` |
 | C library | `node tools/run.mjs --build=B --init=/bin/libctest` | `libctest: 335 checks, 0 failed` |
 | shell and tools | `node tools/run.mjs --build=B --init=/bin/sh --input='sh /usr/share/tests/sh-tests.sh\nexit\n'` | `sh-tests: 250 checks, 250 passed, 0 failed` |
@@ -156,7 +156,7 @@ Component suites:
 | terminal parser | `bin/term/tests/test_vt.c`, `fuzz_vt.c` | native, `bin/term/tests/run_tests.sh` | 315 checks; 30 MB fuzz clean |
 | terminal vs reference | `bin/term/tests/conformance.py` | native, needs `pyte` in a venv | 0 cell differences |
 | terminal in the OS | `bin/term/tests/os/*.mjs` | `shot.mjs` | 68 checks |
-| clipboard in the terminal | `bin/term/tests/os/clipboard.mjs` | `shot.mjs --init=/bin/term` | 32 checks: selection, copy, paste, the middle button, mouse reporting, the computer's clipboard both ways, pastes up to 589 KB |
+| clipboard in the terminal | `bin/term/tests/os/clipboard.mjs` | `shot.mjs --init=/bin/term` | 41 checks: selection, copy, paste, the middle button, the primary selection, mouse reporting, the computer's clipboard both ways, pastes up to 589 KB |
 | clipboard window | `bin/clipboard/shots.mjs` | `shot.mjs --init=/bin/wm` | 4 checks |
 | the computer's clipboard in a real browser | `tools/tests/browser-clipboard.mjs` | `browser.mjs` (needs `make dist`) | in: by eye on 2 screenshots; out: `[test]` lines show what reached the browser's clipboard |
 | dotfiles | `tools/tests/dotfiles.mjs` | `shot.mjs --init=/bin/wm` | 13 checks; bar and launcher by eye on the screenshots |

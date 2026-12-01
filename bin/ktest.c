@@ -1168,6 +1168,17 @@ int main(int argc, char **argv) {
   memset(buf, 1, 64);
   CHECK("/dev/zero", read(fd, buf, 64) == 64 && buf[0] == 0 && buf[63] == 0);
   close(fd);
+  fd = open("/dev/hostclip", O_RDWR);
+  {
+    struct hc_text ht = {(u32)(unsigned long)"for-the-primary-selection", 25};
+    CHECK("hostclip: HCIOC_PRIMARY sends text", fd >= 0 && __syscall3(SYS_ioctl, fd, HCIOC_PRIMARY, &ht) == 0);
+    CHECK("hostclip: HCIOC_PRIMARY, a bad struct pointer -> EFAULT", __syscall3(SYS_ioctl, fd, HCIOC_PRIMARY, (void *)0x7ffffff0) == -EFAULT);
+    ht.ptr = 0x7ffffff0;
+    CHECK("hostclip: HCIOC_PRIMARY, a bad text pointer -> EFAULT", __syscall3(SYS_ioctl, fd, HCIOC_PRIMARY, &ht) == -EFAULT);
+    ht.len = (1u << 20) + 1;
+    CHECK("hostclip: HCIOC_PRIMARY, more than 1 MiB -> ENOSPC", __syscall3(SYS_ioctl, fd, HCIOC_PRIMARY, &ht) == -ENOSPC);
+  }
+  close(fd);
   FILE *f = fopen("/tmp/stdio.txt", "w");
   fprintf(f, "%d %s %5.2f %x\n", 42, "str", 3.14159, 255);
   fclose(f);

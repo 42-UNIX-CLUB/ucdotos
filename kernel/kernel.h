@@ -24,7 +24,8 @@ HOST(memory) double host_memory(void);                   /* bytes of memory the 
 #define SLICE_MS 8.0 /* longest a process runs before the kernel makes it yield at a system call */
 HOST(fb_dirty) void host_fb_dirty(void);                 /* framebuffer changed, present it */
 HOST(pointer_lock) void host_pointer_lock(int on);       /* capture the mouse (1) or release it (0) */
-/* one piece of text for the computer's clipboard; flags: 1 first piece, 2 last, 4 abandon */
+/* one piece of text for the computer's clipboard; flags: 1 first piece, 2 last, 4 abandon,
+ * 8 the text is for the primary selection, not the clipboard */
 HOST(clip_out) void host_clip_out(const u8 *p, u32 len, int flags);
 
 /* klib */

@@ -27,7 +27,7 @@ static inline const char *clip_socket(char *out) {
 }
 #define CLIP_MAX_ENTRY (1 << 20)   /* largest single entry: 1 MiB */
 
-enum { CLIP_PUT = 1, CLIP_GET, CLIP_LIST, CLIP_SELECT, CLIP_REMOVE, CLIP_CLEAR };
+enum { CLIP_PUT = 1, CLIP_GET, CLIP_LIST, CLIP_SELECT, CLIP_REMOVE, CLIP_CLEAR, CLIP_PRIMARY };
 struct clip_req { unsigned op, arg, len; };
 struct clip_ans { int status; unsigned len; };  /* status 0 = ok, else a negative errno */
 
@@ -42,5 +42,9 @@ int clip_list(char **text, size_t *len);
 int clip_select(int index); /* move entry index to the top, so that it is pasted next */
 int clip_remove(int index);
 int clip_clear(void);
+/* Text just selected with the mouse, for the computer's primary selection (what a middle
+ * click pastes on Linux). It is not a clipboard entry: the history does not change, and
+ * clipd keeps no copy. */
+int clip_primary(const void *data, size_t len);
 
 #endif

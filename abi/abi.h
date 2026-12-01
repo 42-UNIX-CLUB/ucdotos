@@ -438,6 +438,10 @@ struct ifinfo {
 #define HNIOC_OPEN 0x4802 /* arg: struct hn_open * */
 #define HNIOC_DONE 0x4803 /* the request (or our half of the stream) is complete */
 struct hn_open { int op, port; char host[256]; };
+/* /dev/hostclip: text for the computer's primary selection (what a middle click pastes
+ * on Linux), not its clipboard. Only clipd uses it. */
+#define HCIOC_PRIMARY 0x4881 /* arg: struct hc_text * */
+struct hc_text { u32 ptr, len; };
 /* --- added for the package manager (durability, the file creation mask); the
  * kernel may answer ENOSYS until it implements them --- */
 #ifndef SYS_fsync

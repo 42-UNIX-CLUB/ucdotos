@@ -822,7 +822,7 @@ inside `ESC [200~ ... ESC [201~` when bracketed paste is on), 1 KiB every 4 ms.
 **The clipboard** is its own program, not part of the window manager or the kernel.
 `clipd` (`bin/clipd.c`) keeps up to 20 entries (1 MiB each, 4 MiB in all) and answers on
 the socket `$XDG_RUNTIME_DIR/clip.sock` (`/run/clip.sock` without the variable), one request per connection (`PUT GET LIST SELECT REMOVE
-CLEAR`, format in `libclip/clip.h`). `libclip` is the client; the first call that finds no
+CLEAR PRIMARY`, format in `libclip/clip.h`). `libclip` is the client; the first call that finds no
 `clipd` starts one. `clip` (`bin/clip/`) is the shell side (`ls | clip`, `clip -o`,
 `clip -l`, `clip -s N`, `clip -d N`, `clip -c`), and `clipboard` (`bin/clipboard/`) a
 launcher-style window over the history (Enter makes an entry the newest, Delete removes
@@ -831,6 +831,12 @@ paste, `boot/page.mjs` hands the text to `/dev/hostclip`, and `clipd` adds it. T
 way, whatever becomes the newest entry by a copy or a pick, `clipd` writes to
 `/dev/hostclip`; the host joins the pieces and calls `onClipboard(text)`, and the page passes
 it to `navigator.clipboard.writeText` (secure page with the focus only).
+Text selected in the terminal goes out too, for the computer's primary selection (what a
+middle click pastes on Linux): when the button is let go, the terminal sends it to `clipd`
+(`PRIMARY`, not an entry, not kept), `clipd` passes it to `/dev/hostclip` with
+`ioctl(HCIOC_PRIMARY)`, the host calls `onSelection(text)`, and the page keeps it until the
+next real input event, then selects it in a hidden element. Chromium on Linux copies a
+page selection made during an input event into the primary selection; Firefox does not.
 
 **libgfx** (`libgfx/`): `ttf.c` parses TrueType (`glyf` outlines, cmap formats 4 and 12,
 composite glyphs) and rasterizes with exact area coverage; a glyph cache stretches

@@ -8,6 +8,8 @@
  * It is also linked to the computer's clipboard, through the kernel's /dev/hostclip: what
  * the user pastes into the browser page (Ctrl+V there) comes in as the newest entry, and
  * whatever becomes the newest entry by a copy (PUT) or a pick (SELECT) goes out to it.
+ * Text selected with the mouse (PRIMARY) goes out to the computer's primary selection,
+ * without becoming an entry.
  *
  * One poll() loop, non-blocking sockets: a client that stops halfway cannot hold up the
  * others. Limits: an entry is at most CLIP_MAX_ENTRY bytes, and all entries together at
@@ -67,6 +69,7 @@ static void add(char *data, unsigned len) {
 }
 
 static void host_out(void);
+static int host_fd = -1; /* /dev/hostclip, or -1 */
 
 /* ---------- answers ---------- */
 static void answer(client *c, int status, const void *data, unsigned len) {
@@ -95,6 +98,13 @@ static void handle(client *c) {
     add(c->in, q->len);
     c->in = NULL;
     if (q->len) host_out(); /* an empty copy changes nothing */
+    answer(c, 0, NULL, 0);
+    return;
+  case CLIP_PRIMARY:
+    if (host_fd >= 0 && q->len) {
+      struct hc_text t = {(u32)(unsigned long)c->in, q->len};
+      __syscall3(SYS_ioctl, host_fd, HCIOC_PRIMARY, &t);
+    }
     answer(c, 0, NULL, 0);
     return;
   case CLIP_GET:
@@ -135,7 +145,6 @@ static void handle(client *c) {
 
 /* ---------- the computer's clipboard ---------- */
 #define FIONREAD 0x541B
-static int host_fd = -1;
 /* A paste is waiting: take it whole (see kernel/dev.c). */
 static void host_readable(void) {
   for (int tries = 0; tries < 4; tries++) { /* a newer, bigger paste may land in between */
@@ -174,9 +183,10 @@ static void readable(client *c) {
     if (n <= 0) { close_client(c); return; }
     c->got += (unsigned)n;
     if (c->got == hdr) { /* the header is in: check it, make room for the data */
-      if (c->q.op != CLIP_PUT) c->q.len = 0;
+      int has_data = c->q.op == CLIP_PUT || c->q.op == CLIP_PRIMARY;
+      if (!has_data) c->q.len = 0;
       if (c->q.len > CLIP_MAX_ENTRY) { answer(c, -ENOSPC, NULL, 0); return; }
-      if (c->q.op == CLIP_PUT && !(c->in = malloc(c->q.len ? c->q.len : 1))) { answer(c, -ENOMEM, NULL, 0); return; }
+      if (has_data && !(c->in = malloc(c->q.len ? c->q.len : 1))) { answer(c, -ENOMEM, NULL, 0); return; }
     }
   }
   handle(c);

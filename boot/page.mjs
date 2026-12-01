@@ -138,6 +138,7 @@ async function main() {
   marks.store = performance.now();
 
   let dirty = false, frames = 0;
+  let selectionPending = null; // text for the primary selection, waiting for an input event (see "primary selection")
   const s = size();
   canvas.width = s.width; canvas.height = s.height;
   // Sound: one AudioContext at the device's own rate (the kernel reports it to programs),
@@ -186,6 +187,9 @@ async function main() {
       if (!navigator.clipboard || !navigator.clipboard.writeText) { console.warn('UC.OS: this page cannot write the computer\'s clipboard (it needs https or localhost)'); return; }
       navigator.clipboard.writeText(text).catch((e) => console.warn(`UC.OS: could not copy to the computer's clipboard: ${e.message}`));
     },
+    // Text selected in UC.OS, for the computer's primary selection (what a middle click
+    // pastes on Linux). See "primary selection" below.
+    onSelection: (text) => { selectionPending = text; },
     onIdle: () => { logEl.classList.remove('hidden'); say('\nSystem halted: every process has exited. Reload to boot again.\n'); },
     debug: params.has('debug'),
     remote: (url) => fetch(`${base}/${url}`), // remote files (kernel/remote.c) sit beside the image
@@ -226,6 +230,30 @@ async function main() {
       sys.resize(n.width, n.height);
     }, 80);
   });
+
+  // ---- primary selection ----
+  // A page cannot write the computer's primary selection, but Chromium on Linux copies the
+  // page's own text selection into it when a script selects text during a real input
+  // event (not from a timer; measured 2026-12-01). The selected text reaches us a moment
+  // after the mouse button is let go, so it waits here for the next input event, at the
+  // latest the pointer leaving the page on its way to another window. Firefox never does
+  // this: there the hidden selection is harmless and nothing else happens.
+  const selectionEl = document.createElement('div');
+  selectionEl.setAttribute('aria-hidden', 'true');
+  selectionEl.style.cssText = 'position:fixed;left:-10000px;top:0;white-space:pre;user-select:text;-webkit-user-select:text';
+  document.body.append(selectionEl);
+  const takeSelection = () => {
+    if (selectionPending === null) return;
+    selectionEl.textContent = selectionPending;
+    selectionPending = null;
+    const r = document.createRange();
+    r.selectNodeContents(selectionEl);
+    const g = getSelection();
+    g.removeAllRanges();
+    g.addRange(r);
+  };
+  for (const ev of ['pointermove', 'pointerdown', 'pointerup', 'keydown', 'wheel']) addEventListener(ev, takeSelection, { capture: true, passive: true });
+  canvas.addEventListener('pointerleave', takeSelection);
 
   // ---- keyboard ----
   const syn = () => sys.input(K.EV_SYN, 0, 0);

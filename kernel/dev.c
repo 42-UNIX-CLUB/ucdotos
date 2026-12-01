@@ -65,7 +65,8 @@ static const struct fops con_fops = {con_read, con_write, con_poll, NULL, NULL};
 
 /* hostclip: the clipboard's link to the computer's clipboard, both ways.
  * Out: one write() is one piece of text for the computer's clipboard; it goes to the host
- * 1 KiB at a time (host_clip_out), so the kernel keeps no copy.
+ * 1 KiB at a time (host_clip_out), so the kernel keeps no copy. ioctl HCIOC_PRIMARY sends
+ * one piece of text the same way, for the computer's primary selection instead.
  * In: text the user pasted into the browser page (Ctrl+V there), for clipd to add
  * to the clipboard. The host asks for room with hostclip_buf(), copies the UTF-8 bytes
  * in, then calls hostclip_ready(). A newer paste replaces one nobody has read yet.
@@ -101,19 +102,19 @@ static long hc_read(struct file *f, u32 ubuf, u32 len) {
   hc = NULL; hc_len = 0;
   return n;
 }
-static long hc_write(struct file *f, u32 ubuf, u32 len) {
-  (void)f;
+static long hc_out(u32 ubuf, u32 len, int kind) {
   if (len > HOSTCLIP_MAX) return -ENOSPC;
   u8 tmp[1024];
   u32 done = 0;
   do {
     u32 n = len - done < sizeof tmp ? len - done : sizeof tmp;
-    if (copy_from_user(tmp, ubuf + done, n)) { if (done) host_clip_out(tmp, 0, 4); return -EFAULT; }
-    host_clip_out(tmp, n, (done == 0 ? 1 : 0) | (done + n == len ? 2 : 0));
+    if (copy_from_user(tmp, ubuf + done, n)) { if (done) host_clip_out(tmp, 0, 4 | kind); return -EFAULT; }
+    host_clip_out(tmp, n, (done == 0 ? 1 : 0) | (done + n == len ? 2 : 0) | kind);
     done += n;
   } while (done < len);
   return len;
 }
+static long hc_write(struct file *f, u32 ubuf, u32 len) { (void)f; return hc_out(ubuf, len, 0); }
 static int hc_poll(struct file *f, int add) {
   (void)f;
   int m = POLLOUT | (hc_len ? POLLIN : 0);
@@ -122,6 +123,12 @@ static int hc_poll(struct file *f, int add) {
 }
 static long hc_ioctl(struct file *f, u32 cmd, u32 arg) {
   (void)f;
+  if (cmd == HCIOC_PRIMARY) {
+    struct hc_text t;
+    if (copy_from_user(&t, arg, sizeof t)) return -EFAULT;
+    long r = hc_out(t.ptr, t.len, 8);
+    return r < 0 ? r : 0;
+  }
   if (cmd != FIONREAD) return -ENOTTY;
   return copy_to_user(arg, &hc_len, 4);
 }
