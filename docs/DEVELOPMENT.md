@@ -151,7 +151,7 @@ The network and router suites are also in the image as `~/net-tests.sh` (see NET
 Component suites:
 
 | Component | Where | How | Last reported |
-| kernel fuzzer | `bin/kfuzz.c` | `node tools/run.mjs --build=B --init=/bin/kfuzz --args="regress"` replays the kept seeds, then runs ktest; `--args="SEED CALLS"` for a new seed | 7 kept seeds pass; one unexplained trap on seed 306, not reproduced |
+| kernel fuzzer | `bin/kfuzz.c` | `node tools/run.mjs --build=B --init=/bin/kfuzz --args="regress"` replays the kept seeds, then runs ktest; `--args="SEED CALLS"` for a new seed; add `mm` to mix in the memory calls (off by default, so kept seeds replay unchanged) | 7 kept seeds pass; one unexplained trap on seed 306, not reproduced |
 |---|---|---|---|
 | terminal parser | `bin/term/tests/test_vt.c`, `fuzz_vt.c` | native, `bin/term/tests/run_tests.sh` | 315 checks; 30 MB fuzz clean |
 | terminal vs reference | `bin/term/tests/conformance.py` | native, needs `pyte` in a venv | 0 cell differences |

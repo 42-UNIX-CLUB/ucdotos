@@ -7,8 +7,8 @@
  * bss, the heap) except the contents of free heap blocks. The engine's call stack is not
  * carried over: the new instance starts at __migrate_resume, which calls the function given
  * to migrate_call(). So that function must find all it needs in memory (globals, heap), the
- * way a program's main loop can. Programs built with the stack transform could instead
- * resume where they called (not built). */
+ * way a program's main loop can. Programs built with the stack transform can instead
+ * resume where they called: migrate() in libc/src/fork.c. */
 #include <unistd.h>
 #include <stdlib.h>
 #include <errno.h>

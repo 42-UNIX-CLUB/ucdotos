@@ -315,6 +315,10 @@ static __attribute__((noinline)) long syscall_slow(long nr, long a, long b, long
   case SYS_rt_sigaction: case SYS_rt_sigprocmask: case SYS_rt_sigpending: case SYS_rt_sigsuspend:
   case SYS_tgkill: case SYS_sigtake: case SYS_setitimer: case SYS_getitimer:
     return sys_signal_call(nr, a, b, c, d);
+  /* memory: kernel/mm.c */
+  case SYS_madvise: case SYS_mincore: case SYS_msync: case SYS_mlock: case SYS_munlock:
+  case SYS_mlock2: case SYS_mlockall: case SYS_munlockall: case SYS_membarrier:
+    return sys_mm_call(nr, a, b, c, d);
   }
   return fs_syscall(nr, a, b, c, d, e); /* file system calls: kernel/fs_sys.c */
 }

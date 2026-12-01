@@ -420,6 +420,11 @@ migration keeping 2 MiB of an 11 MiB memory paused the program for about 2 ms.
   `reg_write`.
 - A buggy program cannot corrupt the kernel or another program. Hostile code is not a
   design goal; nobody has audited it for that.
+- **Memory calls** (`kernel/mm.c`): `madvise`, `mincore`, `msync`, the `mlock` family and
+  `membarrier` treat the whole memory as one private anonymous mapping with 64 KiB pages
+  (the size `getpagesize()` reports). `MADV_DONTNEED` writes zeros, copied from a kernel
+  buffer that is never written. There is no `brk`, `mmap`, `munmap`, `mremap` or `mprotect`
+  yet: their design is open (`docs/syscalls/memory.md`).
 - There is no shared memory between processes. Pixels and data move by copying through
   sockets and pipes.
 

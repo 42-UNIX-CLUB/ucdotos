@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* kfuzz: a system call fuzzer for the kernel.
  *
- *   kfuzz SEED ITERATIONS [v] [p=N] [t=SECONDS] [noktest] [big]
+ *   kfuzz SEED ITERATIONS [v] [p=N] [t=SECONDS] [noktest] [big] [mm]
  *
  * The first process is the supervisor. It sets up one object of every kind (files, a
  * directory, pipes with and without a reader or writer, ptys with each end closed,
@@ -102,7 +102,7 @@ enum {
   F_FB, F_EVENT, F_NULL, F_ZERO, F_RANDOM,
   F_LAST
 };
-static int sup_pid, sup_ppid, verbose, big;
+static int sup_pid, sup_ppid, verbose, big, mm; /* mm: also the memory calls (kernel/mm.c) */
 /* Sizes and offsets between 64 MiB and 2 GiB make the kernel really allocate that much
  * (wasm memory never shrinks). Unless "big" is given, fold them below 64 MiB. Values of
  * 2 GiB and more are kept: the kernel must refuse them without allocating. */
@@ -461,7 +461,28 @@ static void macro(void) {
   }
 }
 
+/* The memory calls. DONTNEED zeroes what it is given, so it only gets ranges inside its own
+ * buffer: a start in the first 4 pages and a length that rounds up to at most 3 pages end
+ * inside the 8. Every other call gets any address, length and value. The advice is drawn
+ * first, from any source, and a destructive one always takes the safe path. */
+static unsigned char mmbuf[8 << 16] __attribute__((aligned(65536)));
+static long mm_addr(void) { return chance(50) ? (long)(mmbuf + (below(9) << 16) + (chance(20) ? below(65536) : 0)) : gen_ptr(); }
+static void mm_call(void) {
+  static const int nrs[] = {SYS_madvise, SYS_mincore, SYS_msync, SYS_mlock, SYS_munlock, SYS_mlock2, SYS_mlockall, SYS_munlockall, SYS_membarrier};
+  int nr = nrs[below(9)];
+  if (nr == SYS_madvise) {
+    long adv = chance(10) ? gen_int() : (long)below(30);
+    if (adv == MADV_DONTNEED || adv == MADV_DONTNEED_LOCKED)
+      C3(nr, (long)(mmbuf + (below(4) << 16) + (chance(10) ? below(65536) : 0)), below(3) << 16 | (chance(10) ? below(100) : 0), adv);
+    else
+      C3(nr, mm_addr(), gen_len(), adv);
+    return;
+  }
+  C3(nr, mm_addr(), gen_len(), nr == SYS_mincore ? gen_ptr() : gen_int());
+}
+
 static void one_call(void) {
+  if (mm && chance(25)) { mm_call(); return; }
   if (chance(15)) { macro(); return; }
   long len, n;
   int fd;
@@ -646,7 +667,7 @@ static long respawns, stuck_kills, crashes;
 static int start_worker(int w) {
   struct slot *s = &slots[w];
   char a1[24], a2[24], a3[16], a4[16], a5[4];
-  int vb = verbose | big << 1;
+  int vb = verbose | big << 1 | mm << 2;
   snprintf(a1, sizeof a1, "%llu", mix(seed0 ^ ((unsigned long long)w << 32) ^ s->gen));
   snprintf(a2, sizeof a2, "%ld", s->budget - s->used);
   snprintf(a3, sizeof a3, "%d", sup_pid);
@@ -854,7 +875,7 @@ static int supervisor(long iters, double tlimit, int run_ktest) {
 
 int main(int argc, char **argv) {
   if (argc >= 7 && !strcmp(argv[1], "worker")) {
-    sup_pid = atoi(argv[4]); sup_ppid = atoi(argv[5]); verbose = atoi(argv[6]) & 1; big = atoi(argv[6]) >> 1 & 1;
+    sup_pid = atoi(argv[4]); sup_ppid = atoi(argv[5]); verbose = atoi(argv[6]) & 1; big = atoi(argv[6]) >> 1 & 1; mm = atoi(argv[6]) >> 2 & 1;
     return worker(parse_u64(argv[2]), atol(argv[3]));
   }
   int top = getpid() == 1 || (argc > 2 && !strcmp(argv[argc - 1], "--top"));
@@ -872,7 +893,7 @@ int main(int argc, char **argv) {
     return bad;
   }
   if (argc < 3 || !top) {
-    fprintf(stderr, "usage: kfuzz SEED ITERATIONS [v] [p=N] [t=SECONDS] [noktest] [big]   (as init, or add --top last)\n"
+    fprintf(stderr, "usage: kfuzz SEED ITERATIONS [v] [p=N] [t=SECONDS] [noktest] [big] [mm]   (as init, or add --top last)\n"
                     "       kfuzz regress   (the seeds that found bugs, then ktest)\n");
     return 2;
   }
@@ -887,6 +908,7 @@ int main(int argc, char **argv) {
     else if (!strncmp(argv[i], "t=", 2)) tlimit = atof(argv[i] + 2) * 1000;
     else if (!strcmp(argv[i], "noktest")) run_ktest = 0;
     else if (!strcmp(argv[i], "big")) big = 1;
+    else if (!strcmp(argv[i], "mm")) mm = 1;
   }
   sup_pid = getpid();
   sup_ppid = getppid();

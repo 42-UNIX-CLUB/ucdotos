@@ -297,6 +297,7 @@ long sig_pipe(void); /* a write found no reader: SIGPIPE to the writer; returns 
 long sys_pclone(int flags);
 long sys_execve(u32 upath, u32 uargv, u32 uenvp);
 long sys_signal_call(long nr, long a, long b, long c, long d);
+long sys_mm_call(long nr, long a, long b, long c, long d); /* kernel/mm.c */
 long sys_kill2(int pid, int sig);
 int tty_sig_leader(struct proc *p, int sig); /* Ctrl-C to a session leader with the default action: set intr instead */
 int pipe_create(struct file **r, struct file **w);
