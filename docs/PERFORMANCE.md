@@ -476,6 +476,25 @@ suites is 54 KiB, in `sh`); every font a program uses is read whole into its mem
 kernel keeps the initrd (7.6 MiB then, 9.8 MiB on `35050ca`; 5.5 MiB of it fonts), the
 framebuffer (3.6 MiB) and two 512 KiB buffers for each window's socket.
 
+**Memories of exited processes (2026-12-01).** Until this date the copy shim of an exited
+process stayed in the kernel's function table until a later process took its slot, and
+through it the dead process's memory stayed reachable. The host now empties those entries
+at exit (ARCHITECTURE.md section 2). Chromium, two runs each, no forced collection, a
+workload of 5 terminals opened and closed, 200 `/bin/true`, `vi` on a 2.6 MB file, then
+60 s idle; 220 memories were dropped in each run:
+
+| | collected | still alive at the end | dead MiB-seconds |
+|---|---|---|---|
+| before, run 1 | 209 | 11 (20.3 MiB) | 3,415 |
+| before, run 2 | 209 | 11 (26.8 MiB) | 2,224 |
+| after, run 1 | 220 | 0 | 724 |
+| after, run 2 | 220 | 0 | 1,690 |
+
+The 11 were the slots free and not yet reused (the peak was 19 live processes). The clear
+costs about 0.3 us per exit (three `table.set` calls, measured under Node; not timed in a
+browser). The worker prototype (`boot/worker-proto/ext.mjs`) has the same pattern and is
+not changed.
+
 ## 12. Sound (2026-11-26)
 
 The design (DECISIONS.md 20, SOUND.md) was chosen from benchmarks of each piece, compiled

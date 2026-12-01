@@ -117,7 +117,10 @@ When the kernel calls `host.spawn(pid, ptr, len, cacheable)`:
    `block` is a `WebAssembly.Suspending` function created for this process.
 4. Instantiate a `SHIM` with the kernel's memory and the program's exported memory, put
    its three functions into the kernel's function table (three slots, recycled), and
-   tell the kernel with `proc_attach(pid, slot, slot+1, slot+2)`.
+   tell the kernel with `proc_attach(pid, slot, slot+1, slot+2)`. When the process exits
+   (or a clone fails), `freeSlot()` empties the three entries before the slot goes back on
+   the free list, so the dead process's memory is no longer reachable and can be collected.
+   An exec or a migrate hands the slot straight to the new instance.
 5. Call `WebAssembly.promising(program._start)()`.
 
 When that promise ends: a thrown `EXIT` symbol is the normal way out (see section 4).
