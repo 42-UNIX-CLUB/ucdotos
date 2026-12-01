@@ -9,7 +9,8 @@ export default async (t) => {
   await t.type('term --demo colors\n');
   await waitPrompt(t);
   t.shot('theme_deck');
-  await t.type('mkdir -p /home/user/.config/ucos; echo brand > /home/user/.config/ucos/theme\n');
+  // $HOME, not /home/user: the terminal started as pid 1 is root, and its home is /root
+  await t.type('mkdir -p $HOME/.config/ucos; echo brand > $HOME/.config/ucos/theme\n');
   await waitPrompt(t);
   t.resize(1280, 719); await t.sleep(300); t.resize(1280, 720); await t.sleep(500);
   const s = await screen(t);
