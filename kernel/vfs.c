@@ -827,7 +827,9 @@ static const struct { const char *dir, *name; } settings_files[] = {
 };
 #define SETTINGS_COUNT (sizeof settings_files / sizeof settings_files[0])
 static u32 settings_info[3];
-static u8 settings_input[SETTINGS_COUNT][SETTINGS_LIMIT];
+/* The buffers of one restore: lent to the host by settings_write_buffer, cleared and given
+ * back by settings_write. Not static arrays: those cost 384 KiB of kernel memory for good. */
+static u8 *settings_input[SETTINGS_COUNT];
 
 static struct inode *settings_child(struct inode *parent, const char *name) {
   struct dentry *entry = d_lookup(parent, name, strlen(name));
@@ -868,7 +870,9 @@ EXPORT(settings_read) int settings_read(u32 slot) {
 }
 EXPORT(settings_read_info) u32 *settings_read_info(void) { return settings_info; }
 EXPORT(settings_write_buffer) u8 *settings_write_buffer(u32 slot) {
-  return slot < SETTINGS_COUNT ? settings_input[slot] : NULL;
+  if (slot >= SETTINGS_COUNT) return NULL;
+  if (!settings_input[slot]) settings_input[slot] = kzalloc(SETTINGS_LIMIT);
+  return settings_input[slot]; /* NULL: no memory */
 }
 EXPORT(settings_write) int settings_write(u32 mask, u32 s0, u32 s1, u32 s2, u32 s3, u32 s4, u32 s5) {
   const u32 sizes[] = {s0, s1, s2, s3, s4, s5};
@@ -876,10 +880,11 @@ EXPORT(settings_write) int settings_write(u32 mask, u32 s0, u32 s1, u32 s2, u32 
   struct dentry *added[SETTINGS_COUNT] = {0};
   u8 *buffers[SETTINGS_COUNT] = {0};
   int err = 0;
-  if (!mask || mask >> SETTINGS_COUNT) return -EINVAL;
+  if (!mask || mask >> SETTINGS_COUNT) { err = -EINVAL; goto finish; }
   for (u32 n = 0; n < SETTINGS_COUNT; n++) {
     if (!(mask & (1u << n))) continue;
     if (sizes[n] > SETTINGS_LIMIT) { err = -EFBIG; goto finish; }
+    if (sizes[n] && !settings_input[n]) { err = -EINVAL; goto finish; } /* nothing was handed over */
     if ((err = settings_dir(n, &dirs[n]))) goto finish;
     const char *name = settings_files[n].name;
     struct inode *i = settings_child(dirs[n], name);
@@ -916,6 +921,11 @@ finish:
   for (u32 n = 0; n < SETTINGS_COUNT; n++) {
     if (buffers[n]) kfree(buffers[n]);
     if (err && added[n]) { d_remove(added[n]); inode_free(files[n]); }
+    if (settings_input[n]) { /* the settings may hold what the user wants kept to themselves */
+      memset(settings_input[n], 0, SETTINGS_LIMIT);
+      kfree(settings_input[n]);
+      settings_input[n] = NULL;
+    }
   }
   return err;
 }

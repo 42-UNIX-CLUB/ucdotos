@@ -110,8 +110,12 @@ Ctrl+Alt+B opens Backup & restore. A system export waits for pending filesystem
 writes and reads the metadata and file blocks together in one IndexedDB
 transaction. The encrypted archive contains the persisted layer, up to 256 MiB,
 and identifies the kernel and boot image it belongs to. Restore requires that
-same build and replaces the browser's persisted layer in one transaction
-before reloading UC.OS. An incorrect password leaves the store untouched.
+same build (the kernel and the image hash the same) and replaces the browser's
+persisted layer in one transaction before reloading UC.OS. An incorrect password
+leaves the store untouched. A settings restore takes six 64 KiB buffers that the
+kernel lends for the restore and frees afterwards, so they cost nothing the rest of
+the time (the kernel's starting memory is 10 pages, 0.63 MiB). Checked in Chromium by
+`tools/tests/browser-backup.mjs` (18 checks); Firefox and Safari not tested.
 
 A settings export saves only the built-in desktop configuration files. A
 settings restore writes those files over the current settings. See
