@@ -257,6 +257,11 @@ async function main() {
     const g = getSelection();
     g.removeAllRanges();
     g.addRange(r);
+    // Chromium has its copy once the range is added, so the text does not stay in the page,
+    // where a selection (it may be a password) could be read by any script or extension.
+    // Measured 2026-12-01, Chromium 158: the primary selection keeps the text, X11 and Wayland.
+    g.removeAllRanges();
+    selectionEl.textContent = '';
   };
   for (const ev of ['pointermove', 'pointerdown', 'pointerup', 'keydown', 'wheel']) addEventListener(ev, takeSelection, { capture: true, passive: true });
   canvas.addEventListener('pointerleave', takeSelection);

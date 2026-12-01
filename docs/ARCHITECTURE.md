@@ -852,8 +852,10 @@ Text selected in the terminal goes out too, for the computer's primary selection
 middle click pastes on Linux): when the button is let go, the terminal sends it to `clipd`
 (`PRIMARY`, not an entry, not kept), `clipd` passes it to `/dev/hostclip` with
 `ioctl(HCIOC_PRIMARY)`, the host calls `onSelection(text)`, and the page keeps it until the
-next real input event, then selects it in a hidden element. Chromium on Linux copies a
-page selection made during an input event into the primary selection; Firefox does not.
+next real input event, then selects it in a hidden element and, in the same step, removes
+the selection and empties the element, so the text does not stay readable in the page.
+Chromium on Linux copies a page selection made during an input event into the primary
+selection, and keeps it after that clear; Firefox does not.
 
 **libgfx** (`libgfx/`): `ttf.c` parses TrueType (`glyf` outlines, cmap formats 4 and 12,
 composite glyphs) and rasterizes with exact area coverage; a glyph cache stretches
