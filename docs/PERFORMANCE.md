@@ -476,6 +476,24 @@ suites is 54 KiB, in `sh`); every font a program uses is read whole into its mem
 kernel keeps the initrd (7.6 MiB then, 9.8 MiB on `35050ca`; 5.5 MiB of it fonts), the
 framebuffer (3.6 MiB) and two 512 KiB buffers for each window's socket.
 
+**vi's lines (2026-12-01).** vi kept every line as two `malloc` blocks (a 16-byte header,
+and the text with 16 spare bytes), so a 7-byte line cost about 64 bytes. A line read from a
+file now keeps its text in the same block as the header, with no spare room; the text moves
+to a block of its own the first time the line grows, and the copy of a line made for an
+edit, while undo still shares it, gets a separate block with room, as before. 16 rounds,
+ratios of best and median against before:
+
+| | before | after |
+|---|---|---|
+| vi's memory after loading a 2.6 MB file of 400,000 lines | 31.9 MiB (peak 510 pages) | 19.7 MiB (315 pages) |
+| loading that file, Node / Chromium | 23.8 / 26.4 ms | 0.668 / 0.681, 0.660 / 0.649 |
+| a character appended to each of 100,000 lines, Node / Chromium | 18.6 / 21.6 ms | 0.898 / 0.882, 0.868 / 0.866 (peak 230 to 181 pages) |
+| one line grown 400 times by 64 bytes | | no difference (peak 334 to 333 pages) |
+| a 2,000-line file loaded | | no difference (23 to 22 pages) |
+
+No row is worse. The files `vi` saves are byte for byte the same before and after
+(`bin/vi/tests/sessions.mjs`, 3 of 3 on both). `bin/vi` 94,481 to 94,699 bytes.
+
 ## 12. Sound (2026-11-26)
 
 The design (DECISIONS.md 20, SOUND.md) was chosen from benchmarks of each piece, compiled
