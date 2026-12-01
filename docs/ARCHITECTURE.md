@@ -816,7 +816,7 @@ Selection and clipboard in **term**: drag with the left button, double click for
 triple click for a line (Shift+drag when the program asked for the mouse). The selection is
 kept in absolute lines (scrollback plus screen), so scrolling the view does not move it;
 output that changes a selected line or scrolls the screen ends it. Ctrl+Shift+C sends it to
-`clipd`; Ctrl+Shift+V types the newest entry into the pty (line feeds as carriage returns,
+`clipd`; Ctrl+Shift+V, or a click with the middle button (Shift+click when the program asked for the mouse), types the newest entry into the pty (line feeds as carriage returns,
 inside `ESC [200~ ... ESC [201~` when bracketed paste is on), 1 KiB every 4 ms.
 
 **The clipboard** is its own program, not part of the window manager or the kernel.

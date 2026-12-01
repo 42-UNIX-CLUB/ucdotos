@@ -30,6 +30,12 @@ async function drag(t, g, c0, r0, c1, r1, shift = false) {
   btn(t, false); await t.sleep(20);
   if (shift) t.key('ShiftLeft', false);
 }
+async function middle(t, g, col, row, shift = false) {
+  if (shift) t.key('ShiftLeft', true);
+  t.move(...at(g, col, row));
+  for (const down of [1, 0]) { t.sys.input(K.EV_KEY, K.BTN_MIDDLE, down); t.sys.input(K.EV_SYN, 0, 0); await t.sleep(20); }
+  if (shift) t.key('ShiftLeft', false);
+}
 const copy = (t) => t.tap('KeyC', { ctrl: true, shift: true });
 const paste = (t) => t.tap('KeyV', { ctrl: true, shift: true });
 // Run a command and give back the screen once the prompt is back.
@@ -93,6 +99,14 @@ export default async (t) => {
   s = await run(t, '');
   check('Ctrl+Shift+V pastes at the cursor', s.rows.some((l) => l.trim() === 'Xpasted-text'), s.rows.filter((l) => l.trim()).slice(-3).join(' | '));
 
+  // the middle button pastes the newest entry too, and leaves a selection alone
+  await run(t, 'clear; echo middle-text | clip');
+  await t.type('echo M');
+  await middle(t, g, 5, 5);
+  s = await run(t, '');
+  check('a middle click pastes at the cursor', s.rows.some((l) => l.trim() === 'Mmiddle-text'), s.rows.filter((l) => l.trim()).slice(-3).join(' | '));
+  check('a middle click copies nothing', (await clipboard(t)) === '[middle-text]');
+
   // several lines paste as several Enter presses
   await run(t, "clear; printf 'echo L1-ok\\necho L2-ok\\n' | clip");
   await paste(t);
@@ -126,6 +140,23 @@ export default async (t) => {
   const entries = +(s.rows.map((l) => l.trim()).filter((l) => /^\d+$/.test(l)).pop());
   const got = await clipboard(t);
   check('with mouse reporting on, Shift+drag copies and a plain drag does not', entries === 2 && got === '[mouse-line-one]', `${entries} entries, newest ${got}`);
+
+  // The middle button with mouse reporting on: a plain click goes to the program (a press
+  // and a release report, 6 bytes each, and no paste), Shift+click pastes and reports nothing.
+  await run(t, 'clear; echo MID | clip');
+  await t.type("printf '\\033[?1000h'; head -c 12 | wc -c; printf '\\033[?1000l'\n");
+  await t.sleep(500);
+  await middle(t, g, 3, 0);
+  await t.tap('Enter');
+  s = await waitPrompt(t, 4000);
+  check('with mouse reporting on, a plain middle click reaches the program and pastes nothing', s.rows.some((l) => l.trim() === '12') && !s.text.includes('MID'), s.rows.filter((l) => l.trim()).slice(-3).join(' | '));
+  await run(t, 'clear');
+  await t.type("printf '\\033[?1000h'; head -c 4; printf '\\033[?1000l'\n");
+  await t.sleep(500);
+  await middle(t, g, 3, 0, true);
+  await t.tap('Enter');
+  s = await waitPrompt(t, 4000);
+  check('with mouse reporting on, Shift+middle click pastes', s.rows.some((l) => l.trim() === 'MID'), s.rows.filter((l) => l.trim()).slice(-3).join(' | '));
 
   // The computer's clipboard: the page calls sys.hostPaste on Ctrl+V; clipd adds it.
   await run(t, 'clear; clip -c');

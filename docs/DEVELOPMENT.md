@@ -156,7 +156,7 @@ Component suites:
 | terminal parser | `bin/term/tests/test_vt.c`, `fuzz_vt.c` | native, `bin/term/tests/run_tests.sh` | 315 checks; 30 MB fuzz clean |
 | terminal vs reference | `bin/term/tests/conformance.py` | native, needs `pyte` in a venv | 0 cell differences |
 | terminal in the OS | `bin/term/tests/os/*.mjs` | `shot.mjs` | 68 checks |
-| clipboard in the terminal | `bin/term/tests/os/clipboard.mjs` | `shot.mjs --init=/bin/term` | 28 checks: selection, copy, paste, mouse reporting, the computer's clipboard both ways, pastes up to 589 KB |
+| clipboard in the terminal | `bin/term/tests/os/clipboard.mjs` | `shot.mjs --init=/bin/term` | 32 checks: selection, copy, paste, the middle button, mouse reporting, the computer's clipboard both ways, pastes up to 589 KB |
 | clipboard window | `bin/clipboard/shots.mjs` | `shot.mjs --init=/bin/wm` | 4 checks |
 | the computer's clipboard in a real browser | `tools/tests/browser-clipboard.mjs` | `browser.mjs` (needs `make dist`) | in: by eye on 2 screenshots; out: `[test]` lines show what reached the browser's clipboard |
 | dotfiles | `tools/tests/dotfiles.mjs` | `shot.mjs --init=/bin/wm` | 13 checks; bar and launcher by eye on the screenshots |

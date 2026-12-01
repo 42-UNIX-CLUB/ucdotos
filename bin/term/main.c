@@ -41,7 +41,7 @@ static struct {
   int font_size;          /* --font-size, 0 = theme */
   int zoom;               /* zoom steps away from that size (see font_px) */
   int ptm, child, dead, hold, exit_status;
-  int pad, swallow_text, title_fixed, mouse_buttons;
+  int pad, swallow_text, title_fixed, mouse_buttons, mid_paste;
   /* ~/.config/term/term.uconf (see load_conf) */
   struct { int font_size, padding, scrollback, cursor, zoom_step, zoom_min, zoom_max; char font[128], font_bold[128]; } conf;
   int stats;
@@ -319,7 +319,8 @@ static int cell_at(int px, int py, int *cx, int *cy) {
 /* Drag with the left button to select; a double click selects a word, a triple click a
  * line. When the program in the terminal asked for the mouse (htop, vi), Shift+drag
  * selects. Ctrl+Shift+C copies the selection to the clipboard (clipd), Ctrl+Shift+V pastes
- * its newest entry. Positions are absolute lines (0 = the oldest scrollback line) so that
+ * its newest entry, and so does a click with the middle button (Shift+click when the
+ * program asked for the mouse). Positions are absolute lines (0 = the oldest scrollback line) so that
  * scrolling the view does not move the selection. Output that changes a selected line, or
  * scrolls the screen, ends the selection. */
 static struct {
@@ -524,10 +525,12 @@ static void on_event(tevent *e) {
     T.mouse_buttons |= 1 << e->button;
     if (t->mouse && !(e->mods & KM_SHIFT)) mouse_report(e->button, e->x, e->y, 0, e->mods);
     else if (e->button == 0) sel_press(e->x, e->y);
+    else if (e->button == 1) { T.mid_paste = 1; if (!T.dead) paste(); } /* the middle button */
     break;
   case TE_MOUSE_UP:
     T.mouse_buttons &= ~(1 << e->button);
     if (S.drag && e->button == 0) { sel_move(e->x, e->y); S.drag = 0; }
+    else if (T.mid_paste && e->button == 1) T.mid_paste = 0; /* the press pasted: no report */
     else if (t->mouse && t->mouse != VT_MOUSE_X10) mouse_report(e->button, e->x, e->y, 1, e->mods);
     break;
   case TE_MOUSE_MOVE:
