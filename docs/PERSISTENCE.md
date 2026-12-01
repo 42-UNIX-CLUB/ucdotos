@@ -104,6 +104,19 @@ key/value or file store.
   `tools/run.mjs`: `--store=FILE`, `--store-crash=N` (test mode: stop in the middle of
   storage write N), `--store-flags=N`.
 
+### Browser backups
+
+Ctrl+Alt+B opens Backup & restore. A system export waits for pending filesystem
+writes and reads the metadata and file blocks together in one IndexedDB
+transaction. The encrypted archive contains the persisted layer, up to 256 MiB,
+and identifies the kernel and boot image it belongs to. Restore requires that
+same build and replaces the browser's persisted layer in one transaction
+before reloading UC.OS. An incorrect password leaves the store untouched.
+
+A settings export saves only the built-in desktop configuration files. A
+settings restore writes those files over the current settings. See
+[Backup and restore](../README.md#backup-and-restore) for both archive types.
+
 ## 4. Measurements
 
 All on 2026-11-26. Node 26 unless marked Chromium 158 (headless). Load average at the time is

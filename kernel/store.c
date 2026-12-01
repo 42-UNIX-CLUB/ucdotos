@@ -465,6 +465,16 @@ long store_sync(struct file *f, int all) {
 }
 
 /* ---- contents on first use ---- */
+void store_replaced_data(struct inode *i) {
+  if (!(i->sflags & S_LAZY)) return;
+  i->sflags &= ~(S_LAZY | S_FETCH);
+  wq_wake(&fetch_wq);
+}
+EXPORT(store_change) u32 store_change(void) { return change_no; }
+EXPORT(store_saved) int store_saved(u32 target) {
+  if (full || !store_on) return -1;
+  return (s32)(durable_no - target) >= 0;
+}
 long store_need_data(struct inode *i) {
   if (!(i->sflags & S_LAZY)) return 0;
   if (!(i->sflags & S_FETCH)) { i->sflags |= S_FETCH; fetches++; host_store_fetch(i->sid, i->size); }

@@ -811,6 +811,108 @@ int reg_truncate(struct inode *i, u32 size) {
   return 0;
 }
 
+/* Host-only settings backup. Keep the v1 slot order in sync with boot/settings.mjs.
+ * Walk the real directory entries so links cannot redirect a backup outside .config. */
+#define SETTINGS_LIMIT (64u * 1024)
+static const struct { const char *dir, *name; } settings_files[] = {
+  {"ucos", "theme"}, {"wm", "wm.uconf"}, {"bar", "bar.uconf"},
+  {"launcher", "launcher.uconf"}, {"term", "term.uconf"}, {"fetch", "fetch.uconf"},
+};
+#define SETTINGS_COUNT (sizeof settings_files / sizeof settings_files[0])
+static u32 settings_info[3];
+static u8 settings_input[SETTINGS_COUNT][SETTINGS_LIMIT];
+
+static struct inode *settings_child(struct inode *parent, const char *name) {
+  struct dentry *entry = d_lookup(parent, name, strlen(name));
+  return entry ? entry->ino : NULL;
+}
+
+static int settings_dir(u32 slot, struct inode **out) {
+  const char *dirs[] = {"home", "user", ".config", settings_files[slot].dir};
+  struct inode *dir = vfs_root;
+  for (u32 n = 0; n < sizeof dirs / sizeof dirs[0]; n++) {
+    dir = settings_child(dir, dirs[n]);
+    if (!dir) return -ENOENT;
+    if (!S_ISDIR(dir->mode) || dir->kind) return -EINVAL;
+  }
+  if (dir->uid != 1000) return -EACCES;
+  *out = dir;
+  return 0;
+}
+
+static int settings_regular(struct inode *i) {
+  return S_ISREG(i->mode) && !i->kind && i->uid == 1000 && i->nlink == 1 &&
+         !(i->mode & (S_ISUID | S_ISGID)) && !(i->sflags & S_NEVER_BIT);
+}
+
+EXPORT(settings_read) int settings_read(u32 slot) {
+  if (slot >= SETTINGS_COUNT) return -EINVAL;
+  struct inode *dir;
+  int err = settings_dir(slot, &dir);
+  if (err) return err;
+  struct inode *i = settings_child(dir, settings_files[slot].name);
+  if (!i) return -ENOENT;
+  if (!settings_regular(i)) return -EINVAL;
+  if (i->size > SETTINGS_LIMIT) return -EFBIG;
+  settings_info[0] = i->size;
+  settings_info[1] = (u32)(usize)i->data;
+  settings_info[2] = (i->sflags & S_LAZY_BIT) ? i->sid : 0;
+  return 0;
+}
+EXPORT(settings_read_info) u32 *settings_read_info(void) { return settings_info; }
+EXPORT(settings_write_buffer) u8 *settings_write_buffer(u32 slot) {
+  return slot < SETTINGS_COUNT ? settings_input[slot] : NULL;
+}
+EXPORT(settings_write) int settings_write(u32 mask, u32 s0, u32 s1, u32 s2, u32 s3, u32 s4, u32 s5) {
+  const u32 sizes[] = {s0, s1, s2, s3, s4, s5};
+  struct inode *dirs[SETTINGS_COUNT] = {0}, *files[SETTINGS_COUNT] = {0};
+  struct dentry *added[SETTINGS_COUNT] = {0};
+  u8 *buffers[SETTINGS_COUNT] = {0};
+  int err = 0;
+  if (!mask || mask >> SETTINGS_COUNT) return -EINVAL;
+  for (u32 n = 0; n < SETTINGS_COUNT; n++) {
+    if (!(mask & (1u << n))) continue;
+    if (sizes[n] > SETTINGS_LIMIT) { err = -EFBIG; goto finish; }
+    if ((err = settings_dir(n, &dirs[n]))) goto finish;
+    const char *name = settings_files[n].name;
+    struct inode *i = settings_child(dirs[n], name);
+    if (i && !settings_regular(i)) { err = -EINVAL; goto finish; }
+    if ((err = store_room(i, sizes[n]))) goto finish;
+    if (!(buffers[n] = kmalloc(sizes[n] ? sizes[n] : 1))) { err = -ENOMEM; goto finish; }
+    memcpy(buffers[n], settings_input[n], sizes[n]);
+    if (!i) {
+      if (!(i = inode_alloc(S_IFREG | 0600))) { err = -ENOMEM; goto finish; }
+      i->uid = dirs[n]->uid; i->gid = dirs[n]->gid;
+      if (!(added[n] = d_add(dirs[n], name, strlen(name), i))) {
+        inode_free(i); err = -ENOMEM; goto finish;
+      }
+      i->nlink = 1;
+    }
+    files[n] = i;
+  }
+  /* Validation and allocation are complete. No guest code runs during these writes. */
+  for (u32 n = 0; n < SETTINGS_COUNT; n++) {
+    struct inode *i = files[n];
+    if (!i) continue;
+    if (added[n]) {
+      dir_changed(dirs[n]);
+      store_ns(1, dirs[n], added[n]->name, added[n]->nlen, i);
+    }
+    if (i->owned) kfree(i->data);
+    i->data = buffers[n]; buffers[n] = NULL;
+    i->size = i->cap = sizes[n]; i->owned = 1;
+    i->mtime = i->ctime = vfs_now();
+    store_replaced_data(i);
+    store_dirty(i, 0, i->size);
+  }
+finish:
+  for (u32 n = 0; n < SETTINGS_COUNT; n++) {
+    if (buffers[n]) kfree(buffers[n]);
+    if (err && added[n]) { d_remove(added[n]); inode_free(files[n]); }
+  }
+  return err;
+}
+
 /* ---- directory listings: the cursor remembers where it was, unless an entry went away ---- */
 struct dircursor { struct dentry *at; u32 gen, off; };
 /* The first entry at listing offset off or later. Offsets: 0 ".", 1 "..", then seq + 2. */

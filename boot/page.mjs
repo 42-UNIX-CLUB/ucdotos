@@ -4,6 +4,7 @@
 // canvas and forwards raw input events. Everything you see is drawn in C.
 import { boot, checkSupport } from './host.mjs';
 import { openStore } from './store.mjs';
+import { settingsDialog } from './settings.mjs';
 import * as K from './keys.mjs';
 
 const canvas = document.getElementById('screen');
@@ -194,6 +195,8 @@ async function main() {
   window.ucos = sys; // for the developer console
   marks.kernelUp = performance.now();
 
+  const showSettingsBackup = settingsDialog(sys, store, canvas, kernel, initrd);
+
   // ---- screen ----
   // Only the rectangle the kernel saw written since the last frame is copied to the canvas.
   // The ImageData is a view of kernel memory, rebuilt when the buffer moves or grows.
@@ -210,7 +213,10 @@ async function main() {
           img = new ImageData(new Uint8ClampedArray(sys.memory.buffer, f.addr, f.width * f.height * 4), f.width, f.height);
         if (d.w) ctx.putImageData(img, 0, 0, d.x, d.y, d.w, d.h);
         if (stats) { const ms = performance.now() - t0; stats.frames++; stats.ms += ms; if (ms > stats.maxMs) stats.maxMs = ms; stats.pixels += d.w * d.h; }
-        if (++frames === 1) { logEl.classList.add('hidden'); marks.firstFrame = performance.now(); } // the desktop takes over from the boot log
+        if (++frames === 1) {
+          logEl.classList.add('hidden');
+          marks.firstFrame = performance.now();
+        }
       }
     }
     requestAnimationFrame(present);
@@ -237,6 +243,17 @@ async function main() {
     const cp = e.key.codePointAt(0);
     return [...e.key].length === 1 && cp >= 32 && cp !== 127 ? cp : 0;
   }
+  addEventListener('keydown', (e) => {
+    if (!e.ctrlKey || !e.altKey || (e.code !== 'KeyB' && e.key.toLowerCase() !== 'b')) return;
+    if (document.getElementById('settings-backup').open) return;
+    if (!marks.firstFrame || document.pointerLockElement === canvas) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) {
+      releaseAll();
+      showSettingsBackup();
+    }
+  }, true);
   canvas.addEventListener('keydown', (e) => {
     if (e.ctrlKey && e.altKey && e.code === 'KeyO' && !e.repeat) { e.preventDefault(); picker.click(); return; } // see "files from the user's disk"
     const code = K.KEY[e.code];
