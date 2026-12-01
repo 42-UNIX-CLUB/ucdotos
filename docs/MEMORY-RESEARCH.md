@@ -37,13 +37,29 @@ repository (`.track/research/` on the development machine). This file is the sum
 - **Collections.** Under Node, 2,000 memories created and dropped caused about one full
   collection per 64 to 85 MiB of new wasm memory, and no minor collection ever: the trigger is
   bytes registered, not garbage. Holding memories through a burst does not avoid collections.
-- **How many memories can live at once.** V8 reserves 8 GiB of address space for every
-  32-bit memory inside a 1 TB region: 128 by arithmetic, about 114 in practice per page in
-  desktop Chromium, since other users share the region (Workers too; 56 for 64-bit
-  memories). Firefox: 1,000 on desktop, 75 on Android arm64. Safari: 8 fast memories (3 on
-  some devices), then slower bounds-checked ones. A stress run on `main` with 62 live
-  processes and 1,500 starts had 0 failures; with 64 process slots `main` stays under the
-  Chromium limit, as long as dead memories are collected.
+- **How many memories can live at once.** The count is per renderer process, and in desktop
+  Chromium no declared size or maximum changes it: 124 to 125 32-bit memories on a bare page,
+  114 with UC.OS booted, 61 to 62 for 64-bit memories (measured; V8 reserves 8 GiB of address
+  space for each 32-bit memory inside a 1 TB region). Workers and same-origin frames share
+  the page's count. Firefox's engine: 999 (measured). Safari: 8 fast memories (3 on some
+  devices), then slower bounds-checked ones (documented). A stress run on `main` with 62
+  live processes and 1,500 starts had 0 failures; with 64 process slots `main` stays under
+  the Chromium limit, as long as dead memories are collected.
+- **More processes for one page.** A cross-site iframe, a sandboxed iframe (Chromium only),
+  an iframe on another origin served with `Origin-Agent-Cluster: ?1`, or a popup opened
+  without an opener each get their own renderer process and their own count: the page plus
+  256 iframes held 32,015 live memories without a failure, about 11 MB each (Firefox: 32
+  iframes, 32,967). But nothing shared crosses a process, so a system call across one
+  becomes a message: 148 to 191 us at best against 47 in the page, and 1 MB about 2 ms each
+  way. The direct system call and the copy shim cannot span it.
+- **How fast memory comes back.** Removing an iframe frees its memory in under 60 ms;
+  terminating a Worker frees 90% in about 0.2 s; only dropping references takes 25 to 28 s,
+  unless new memories are made (0.2 s). `memory.grow` does not collect before it fails; a
+  new `WebAssembly.Memory` does.
+- **A data limit per renderer.** Chromium allows each renderer about 15.2 GiB of wasm
+  memories and ArrayBuffers together (a 16 GiB limit), counted on their size, not on the
+  pages touched: 3 memories of 4 GiB, 15 of 1 GiB or 60 of 256 MiB. Other ceilings: 750
+  Workers alive, then a crash.
 - No cross-browser memory pressure signal was found. Safari does not fail a grow at its cap:
   it reloads the tab.
 - Others: no project found shrinks a wasm heap. Emulators keep guest memory fixed and keep
@@ -148,5 +164,5 @@ Open choices these results raise, for the owners:
 - Several processes in one memory: more processes and no collection at exit, against no
   protection between them.
 
-Not yet written up: a comparison with other Linux-on-wasm projects, a map of WebAssembly's
-memory limits and ways past them, and isolated processes inside one memory.
+Not yet written up: a comparison with other Linux-on-wasm projects, and isolated processes
+inside one memory.
