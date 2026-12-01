@@ -314,14 +314,29 @@ starting and each call costs 13 to 60 us, so it cannot; the parent did wake on t
 is what the check protects. ktest's last informational loop (5 million `getppid`) takes
 about 65 s in A and 215 s in B.
 
-Since the kernel layers (seen 2026-11-29, not fixed): the shared-memory build
-(`tools/worker-proto/proto.mk`) stops at `bin/forktest` ("wasmfork: in
-__wasm_init_memory: atomic instructions are not supported") and builds when `forktest` is
-left out; approach B's marshalling table lacks system calls 78 (`readlinkat`) and 134
-(`rt_sigaction`), so `libctest` with `--check` stops after 256 lines with 5 failures and 6
-violations. With the checking copy shim of 2026-11-29: `libctest` with every process in a
-Worker, approach A, 335 of 335; approach B the same 256 lines as without it; the mixed image
-three times "0 failed".
+After the kernel layers (fixed 2026-11-29):
+- `tools/worker-proto/proto.mk` builds the shared-memory variant (approach A) without the
+  programs that have a `USE_FORK` file (today `forktest`): the fork stack transform refuses
+  the atomic instructions of such a build ("wasmfork: in __wasm_init_memory: atomic
+  instructions are not supported"). The default, marked and yield variants keep `forktest`.
+- Approach B's marshalling table (`boot/worker-proto/marshal.mjs`) knows the calls the
+  kernel layers brought in that read the program's memory: the path calls (`mknodat`,
+  `symlinkat`, `linkat`, `readlinkat`, `faccessat` and `faccessat2`, `fchmodat` and
+  `fchmodat2`, `fchownat`, `statx`, `statfs`, `truncate`, `chroot`, `renameat2`), `execve`,
+  `rt_sigaction`, `rt_sigprocmask`, `rt_sigsuspend`, `setitimer`, `setgroups`, the lock
+  commands of `fcntl`, `readv` and `preadv` (the iovec array), `writev` and `pwritev` (the
+  array and the buffers), and the two times of `utimensat`. Found by running `libctest`
+  with `--check` until it reported nothing; calls that no test makes through a Worker may
+  still be missing.
+
+With that (2026-11-29, with and without the checking copy shim): the whole prototype
+builds; `libctest` with every process in a Worker, approach A 335 of 335, approach B with
+`--check` 335 of 335 and no violation; the mixed image four times "0 failed".
+
+Not fixed (the prototype was written before `execve` and signals existed): the shell suite
+through approach B with `--check` passes 248 checks and then hangs at "exec of a writer:
+SIGPIPE ends it" (`sh -c 'exec yes' | head -1`), while a plain `exec` works; under approach
+A a program in a Worker that calls `execve` dies, and the shell sees status 132.
 
 ## 5. Findings that apply to every Worker approach
 
