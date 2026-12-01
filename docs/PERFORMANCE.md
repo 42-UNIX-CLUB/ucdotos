@@ -474,7 +474,18 @@ instead of 215 (13.4 MiB).
 What is left: every program reserves a 1 MiB stack (the deepest use measured in the test
 suites is 54 KiB, in `sh`); every font a program uses is read whole into its memory; the
 kernel keeps the initrd (7.6 MiB then, 9.8 MiB on `35050ca`; 5.5 MiB of it fonts), the
-framebuffer (3.6 MiB) and two 512 KiB buffers for each window's socket.
+framebuffer (3.6 MiB) and two socket buffers for each window, 512 KiB each then (since
+2026-12-01 they start at 4 KiB and grow as needed).
+
+**Socket buffers that grow (2026-12-01).** A unix socket connection's receive buffers used
+to be 512 KiB per side from `connect`; now they start at 4 KiB and double as bytes queue up,
+to the same limit. Kernel memory in Chromium, one run each: 18.6 MiB at boot against 21.6
+before, 21.6 against 26.6 with 6 terminals open, and 21.6 against 26.6 back at one
+terminal (it never shrinks). The tab's PSS after a collection 337.4 / 350.4 / 356.5 MiB
+against 345.2 / 357.9 / 363.7, to be read as not worse: the untouched part of a large buffer
+never cost RAM, so this saves kernel size (which never shrinks, and which the engine counts
+toward its collections), not resident memory. Speed, 16 rounds under Node and in Chromium:
+no socket row differs from before. `kernel.wasm` 149,783 to 150,004 bytes.
 
 ## 12. Sound (2026-11-26)
 

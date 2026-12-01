@@ -3,7 +3,8 @@
  * A connection is two byte queues, one per direction. */
 #include "net.h"
 
-#define SOCK_BUF (512 * 1024)
+#define SOCK_BUF (512 * 1024) /* the most a connection queues for one side */
+#define SOCK_FIRST 4096      /* what its buffer starts with; it doubles as bytes queue up */
 #define BACKLOG 16
 enum { S_NEW, S_BOUND, S_LISTEN, S_CONN };
 struct sock {
@@ -12,6 +13,7 @@ struct sock {
   struct sock *peer;
   u8 *rx;                  /* bytes waiting for me */
   u32 rx_head, rx_len;
+  u32 rx_cap;              /* size of rx now: SOCK_FIRST to SOCK_BUF; it never shrinks */
   waitq rq, wq;            /* my readers; writers waiting for room in my rx */
   struct sock *queue[BACKLOG];
   int nq;
@@ -30,10 +32,10 @@ static long sock_recv(struct file *f, u32 ubuf, u32 len, int flags) {
     return block(-1);
   }
   if (len > s->rx_len) len = s->rx_len;
-  u32 first = SOCK_BUF - s->rx_head < len ? SOCK_BUF - s->rx_head : len;
+  u32 first = s->rx_cap - s->rx_head < len ? s->rx_cap - s->rx_head : len;
   if (copy_to_user(ubuf, s->rx + s->rx_head, first) || copy_to_user(ubuf + first, s->rx, len - first)) return -EFAULT;
   if (flags & MSG_PEEK) return len;
-  s->rx_head = (s->rx_head + len) % SOCK_BUF;
+  s->rx_head = (s->rx_head + len) % s->rx_cap;
   s->rx_len -= len;
   if (!s->rx_len) s->rx_head = 0; /* an empty queue starts again at the front: it does not creep through the buffer */
   wq_wake(&s->wq);
@@ -54,8 +56,19 @@ static long sock_send(struct file *f, u32 ubuf, u32 len, int flags) {
     return block(-1);
   }
   if (len > room) len = room; /* short write; the libc loops */
-  u32 tail = (p->rx_head + p->rx_len) % SOCK_BUF;
-  u32 first = SOCK_BUF - tail < len ? SOCK_BUF - tail : len;
+  if (p->rx_len + len > p->rx_cap) { /* grow: the queued bytes move to the front of a larger buffer */
+    u32 cap = p->rx_cap;
+    while (cap < p->rx_len + len) cap *= 2;
+    u8 *nb = kmalloc(cap);
+    if (nb) {
+      u32 a = p->rx_cap - p->rx_head < p->rx_len ? p->rx_cap - p->rx_head : p->rx_len;
+      memcpy(nb, p->rx + p->rx_head, a); memcpy(nb + a, p->rx, p->rx_len - a);
+      kfree(p->rx); p->rx = nb; p->rx_head = 0; p->rx_cap = cap;
+    } else if (p->rx_len == p->rx_cap) return -ENOMEM;
+    else len = p->rx_cap - p->rx_len; /* no memory for more: a short write into what there is */
+  }
+  u32 tail = (p->rx_head + p->rx_len) % p->rx_cap;
+  u32 first = p->rx_cap - tail < len ? p->rx_cap - tail : len;
   if (copy_from_user(p->rx + tail, ubuf, first) || copy_from_user(p->rx, ubuf + first, len - first)) return -EFAULT;
   p->rx_len += len;
   wq_wake(&p->rq);
@@ -164,8 +177,9 @@ long sys_connect(int fd, u32 uaddr, u32 len) {
   if (!l || l->state != S_LISTEN || l->nq >= BACKLOG) return -ECONNREFUSED;
   struct sock *srv = kzalloc(sizeof *srv);
   if (!srv) return -ENOMEM;
-  c->rx = kmalloc(SOCK_BUF);
-  srv->rx = kmalloc(SOCK_BUF);
+  c->rx = kmalloc(SOCK_FIRST);
+  srv->rx = kmalloc(SOCK_FIRST);
+  c->rx_cap = srv->rx_cap = SOCK_FIRST;
   if (!c->rx || !srv->rx) { kfree(c->rx); c->rx = NULL; kfree(srv->rx); kfree(srv); return -ENOMEM; }
   srv->state = c->state = S_CONN;
   srv->peer = c; c->peer = srv;

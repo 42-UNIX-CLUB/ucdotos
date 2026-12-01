@@ -1347,6 +1347,32 @@ int main(int argc, char **argv) {
   CHECK("2 MiB through a socket, in order", total == 32 * 65536 && good);
   CHECK("socket client exit", waitpid(pid, &status, 0) == pid && WEXITSTATUS(status) == 0);
   close(cs); close(ls);
+  { /* a connection's buffer starts small and grows as bytes queue up, to 512 KiB */
+    static unsigned char qb[7001];
+    int l2 = __syscall3(SYS_socket, 1, 1, 0), c2 = __syscall3(SYS_socket, 1, 1, 0), a2 = -1;
+    struct { unsigned short fam; char path[108]; } ad2 = {1, "/tmp/grow.sock"};
+    int okq = l2 >= 0 && c2 >= 0 && __syscall3(SYS_bind, l2, &ad2, sizeof ad2) == 0 && __syscall2(SYS_listen, l2, 2) == 0
+      && __syscall3(SYS_connect, c2, &ad2, sizeof ad2) == 0 && (a2 = __syscall1(SYS_accept, l2)) >= 0;
+    unsigned sent = 0, got = 0; long w;
+    for (int j = 0; j < 3000; j++) qb[j] = (unsigned char)(j * 13);
+    okq = okq && write(c2, qb, 3000) == 3000 && read(a2, qb, 1000) == 1000; /* the queue no longer starts at the front */
+    sent = 3000; got = 1000;
+    while (okq) {
+      for (int j = 0; j < 7001; j++) qb[j] = (unsigned char)((sent + j) * 13);
+      w = __syscall6(SYS_sendto, c2, (long)qb, 7001, 0x40 /* MSG_DONTWAIT */, 0, 0);
+      if (w <= 0) break;
+      sent += w;
+    }
+    CHECK("a socket queues 512 KiB without a reader, then EAGAIN", okq && w == -EAGAIN && sent - got == 512 * 1024);
+    while (okq && got < sent) {
+      r = read(a2, qb, sizeof qb);
+      if (r <= 0) { okq = 0; break; }
+      for (int j = 0; j < r; j++) okq &= qb[j] == (unsigned char)((got + j) * 13);
+      got += r;
+    }
+    CHECK("every queued byte arrives in order", okq && got == sent);
+    close(a2); close(c2); close(l2); unlink("/tmp/grow.sock");
+  }
   int s2 = __syscall3(SYS_socket, 1, 1, 0);
   CHECK("connect with no listener -> ECONNREFUSED", __syscall3(SYS_connect, s2, &addr, sizeof addr) == -ECONNREFUSED);
   close(s2);

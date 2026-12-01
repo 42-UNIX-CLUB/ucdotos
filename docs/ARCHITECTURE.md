@@ -566,7 +566,10 @@ and polls `POLLHUP`; a terminal emulator closes its window then.
 `write`, `ppoll`, and `sendto`, `recvfrom`, `sendmsg`, `recvmsg` with flags (`MSG_NOSIGNAL`:
 a send to a peer that is gone gives `EPIPE` without `SIGPIPE`; otherwise such a send
 raises `SIGPIPE`, as on Linux). `connect` does not check write permission on the
-socket file (Linux does). 512 KiB buffer per direction, backlog 16, short writes, `-EPIPE` when
+socket file (Linux does). Each direction's receive buffer starts at 4 KiB and doubles as bytes
+queue up (the queued bytes move to the front of the larger buffer), up to 512 KiB; it does not
+shrink until the connection closes, and if the kernel has no memory for a larger buffer the
+write is short (`-ENOMEM` when the buffer is full). Backlog 16, short writes, `-EPIPE` when
 the peer is gone, `-ECONNREFUSED` with no listener (and when the backlog is full). A bound
 socket keeps its inode alive: unlinking the path while the socket is open is safe. No
 datagrams, no `socketpair`, no `accept4` (set close-on-exec with `fcntl` after `accept`).
@@ -1038,7 +1041,7 @@ How it maps onto UC.OS:
 | one `malloc` in a program | 0x7fffffff bytes | `MALLOC_MAX` in `libc/src/malloc.c` |
 | remote files and imports in progress / one imported file | 32 / 256 MiB | `NREMOTE`, `IMPORT_MAX` in `kernel/remote.c` |
 | ptys | 16 | `NPTY` |
-| pipe buffer / socket buffer | 64 KiB / 512 KiB per direction | |
+| pipe buffer / socket buffer | 64 KiB / 512 KiB per direction (a socket's starts at 4 KiB) | `SOCK_BUF`, `SOCK_FIRST` in `kernel/sock.c` |
 | sound streams (`/dev/dsp` opens) / buffer per stream | 8 / 512 bytes to 256 KiB (default 16 KiB) | `NSTREAM`, `BUF_MAX` in `audio.c` |
 | TCP buffers | 64 KiB send, 65535 bytes receive per connection | `SBUF`, `RBUF` in `tcp.c` |
 | UDP, raw, packet receive queue | 256 KiB per socket (`SO_RCVBUF`, up to 1 MiB) | `inet.c` |
