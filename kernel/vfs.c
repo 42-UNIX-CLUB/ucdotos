@@ -763,6 +763,13 @@ static long reg_read(struct file *f, u32 ubuf, u32 len) {
 }
 static int reg_reserve(struct inode *i, u32 need) {
   if (i->owned && need <= i->cap) return 0;
+  /* First try to grow the block where it is: no copy, and no hole left behind that the next,
+   * larger request could never use. With no copy to pay off, the room kept ahead is small: a
+   * quarter of the size, at most 64 KiB. */
+  if (i->owned && i->data) {
+    u64 c = (u64)need + (need / 4 > 65536 ? 65536 : need / 4);
+    if (c <= 0x7fffffff && kextend(i->data, c)) { i->cap = c; return 0; }
+  }
   u64 cap = i->cap < 256 ? 256 : i->cap;
   while (cap < need) cap *= 2;
   if (cap > 0x7fffffff) cap = need; /* kmalloc refuses more than 2 GiB anyway */

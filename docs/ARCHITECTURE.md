@@ -397,7 +397,10 @@ migration keeping 2 MiB of an 11 MiB memory paused the program for about 2 ms.
 
 - The kernel has one linear memory. Its heap (`kernel/klib.c`) is a first-fit free list
   with coalescing, grown 1 MiB at a time with `memory.grow`. `kmalloc kzalloc krealloc
-  kfree`. wasm memory never shrinks.
+  kfree`. wasm memory never shrinks. A regular file that needs more room is first grown
+  where its block is (`kextend`: it takes the free block right after it, and grows the heap
+  when that block ends the heap), keeping room ahead of a quarter of the size, at most
+  64 KiB. Only when that is not possible does it move to a block twice as large and copy.
 - Each process has its own linear memory, exported as `memory`. Its `malloc`
   (`libc/src/malloc.c`) is the same allocator and grows its own memory with no system
   call, at least one 64 KiB page at a time. A request above 0x7fffffff bytes (PTRDIFF_MAX,

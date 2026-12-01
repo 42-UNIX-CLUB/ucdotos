@@ -44,6 +44,7 @@ void panic(const char *msg);
 void *kmalloc(usize n);
 void *kzalloc(usize n);
 void *krealloc(void *p, usize n);
+int kextend(void *p, usize n);  /* grow a block where it is; 0 if it cannot */
 void kfree(void *p);
 u32 kmem_used(void);
 

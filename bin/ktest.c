@@ -1412,6 +1412,37 @@ int main(int argc, char **argv) {
   CHECK("input: empty queue -> EAGAIN", read(evfd, ev, sizeof ev) == -1 && errno == EAGAIN);
   close(evfd);
 
+  /* ---- files that grow: two in turn (each is in the other's way), then one alone ---- */
+  {
+    static unsigned char gw[3000], gr[3000];
+    int ga = open("/tmp/grow-a", O_RDWR | O_CREAT | O_TRUNC, 0644), gb = open("/tmp/grow-b", O_RDWR | O_CREAT | O_TRUNC, 0644);
+    int okw = ga >= 0 && gb >= 0, okr = 1, n;
+    for (n = 0; okw && n < 140; n++) {
+      for (int j = 0; j < 3000; j++) gw[j] = (unsigned char)(n * 7 + j);
+      okw = write(ga, gw, 3000) == 3000;
+      for (int j = 0; j < 3000; j++) gw[j] = (unsigned char)(n * 11 + j * 3);
+      okw = okw && write(gb, gw, 3000) == 3000;
+    }
+    CHECK("two files grown in turn to 420,000 bytes each", okw && fstat(ga, &st) == 0 && st.st_size == 420000 && fstat(gb, &st) == 0 && st.st_size == 420000);
+    lseek(ga, 0, SEEK_SET); lseek(gb, 0, SEEK_SET);
+    for (n = 0; okr && n < 140; n++) {
+      okr = read(ga, gr, 3000) == 3000;
+      for (int j = 0; okr && j < 3000; j++) okr = gr[j] == (unsigned char)(n * 7 + j);
+      okr = okr && read(gb, gr, 3000) == 3000;
+      for (int j = 0; okr && j < 3000; j++) okr = gr[j] == (unsigned char)(n * 11 + j * 3);
+    }
+    CHECK("both hold every byte written, in order", okr);
+    close(gb); unlink("/tmp/grow-b");
+    okw = ftruncate(ga, 3000000) == 0 && __syscall4(SYS_pread64, ga, gr, 3000, 2990000) == 3000;
+    for (int j = 0; okw && j < 3000; j++) okw = gr[j] == 0;
+    okw = okw && __syscall4(SYS_pread64, ga, gr, 3000, 417000) == 3000;
+    for (int j = 0; okw && j < 3000; j++) okw = gr[j] == (unsigned char)(139 * 7 + j);
+    CHECK("ftruncate to 3,000,000: the old bytes stay, the new ones are 0", okw);
+    okw = __syscall4(SYS_pwrite64, ga, "end", 3, 5999997) == 3 && fstat(ga, &st) == 0 && st.st_size == 6000000 && __syscall4(SYS_pread64, ga, gr, 6, 5999994) == 6 && !memcmp(gr, "\0\0\0end", 6);
+    CHECK("a write far past the end grows the file to 6,000,000", okw);
+    close(ga); unlink("/tmp/grow-a");
+  }
+
   /* ---- hardening: regression checks for bugs found by audit and by kfuzz ---- */
   {
     long h0;

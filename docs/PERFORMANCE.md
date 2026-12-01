@@ -476,6 +476,32 @@ suites is 54 KiB, in `sh`); every font a program uses is read whole into its mem
 kernel keeps the initrd (7.6 MiB then, 9.8 MiB on `35050ca`; 5.5 MiB of it fonts), the
 framebuffer (3.6 MiB) and two 512 KiB buffers for each window's socket.
 
+**Growing files in kernel memory (2026-12-01).** Before this date a regular file that grew
+always moved to a block twice as large and freed the old one; the freed blocks were always
+smaller than the next request, so they were never reused, and a file cost about three times
+its size in kernel memory, which never shrinks. Now a file grows in place when it can
+(ARCHITECTURE.md section 6). Kernel memory under Node (MemTotal minus MemFree of
+`/proc/meminfo`, kB; 17,600 at boot on both):
+
+| | before | after |
+|---|---|---|
+| one 20.9 MB file (`seq 1 3000000`) | 83,520 | 39,104 |
+| two files grown in turn (700 appends of `seq 1 1000` each) | 31,232 | 23,936 |
+| 500 files of 6,000 bytes, written in two writes each | 21,696 | 20,672 |
+| the 20.9 MB file written, removed and written again | 83,520 | 39,104 |
+
+In Chromium, one run each: the kernel at 43.6 MiB with the one file, 85.9 MiB before
+(21.6 at boot), and 35.9 MiB against 42.9 with two 4.4 MB files grown in turn; the tab's PSS after a collection 369.9 MiB with the file and 348.2 after
+`rm`, against 373.7 and 376.7 before. Time under Node, three 20.9 MB files per boot, 15
+alternating rounds, best and median: 900 / 1,122 ms against 874 / 1,095 (and 872 / 1,033
+for the same main again): no difference by the rule. In Chromium, 16 rounds (load 1.7 to
+4.2), best and median: a new 32 MiB file in 4 KiB writes 4.20 / 4.30 ms against 6.50 / 6.80
+(the same main again 6.50 / 6.70), 35% faster since nothing is copied any more; 64-byte
+appends 183 / 206 ns against 188 / 199 (control 0.992 and 1.023): no difference. Nothing
+measured slower. `kernel.wasm`
+149,783 to 150,335 bytes. A single call can still grow kernel memory by up to 2 GiB
+(STATUS.md, known problems).
+
 ## 12. Sound (2026-11-26)
 
 The design (DECISIONS.md 20, SOUND.md) was chosen from benchmarks of each piece, compiled
