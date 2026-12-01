@@ -1,0 +1,152 @@
+# Giving memory back: research and prototypes
+
+Written 2026-12-01. Status: study. Options with facts, no recommendation. Of what is
+described here, only the parts listed in section 7 are on `main`; one design (large files in
+arenas) has been chosen by an owner and is being built. Everything else is a measurement in
+a private tree.
+
+The owners' objective for this work (2026-12-01): a kernel built for WebAssembly from the
+ground up that any Linux distribution's userland can be compiled for. Other projects named
+below are comparisons only, never direction.
+
+The full notes, one per item with its patch, scripts and raw data, are kept outside the
+repository (`.track/research/` on the development machine). This file is the summary.
+
+## 1. How to read the figures
+
+- Every figure comes from one loaded laptop: Node 26 and headless Chromium 158. Firefox ran
+  only on a bare page (version 151, without JSPI). Safari was never tested.
+- Several Chromium timings were taken on a busy machine. Where the same row was measured
+  again under the quiet lock, the figure in PERFORMANCE.md is the one to use.
+- "Measured" means somebody ran it; "documented" means read in a specification, an engine's
+  source or a project's own pages; "inference" means neither. The notes keep the three apart.
+- Two earlier figures were wrong and are not used here: a "renderer of 188 / 150 MB" was the
+  sum of six Chromium renderers (the page itself is about 108 MB, section 4); a "7.06 MB
+  Blink buffer" was made by the DevTools Network domain that `tools/browser.mjs` turns on (10
+  of 10 runs with it on, 0 of 55 with it off).
+
+## 2. What the platform allows
+
+- No browser that ships today can shrink a WebAssembly memory or hand part of one back. The
+  specification has no operation that reduces a memory; under Node, `memory.buffer.transfer()`,
+  transferring the buffer, and `resize(0)` on a resizable view all throw. Writing zeros does
+  not release pages either, as far as any source says.
+- The only full release is to drop every reference to a `WebAssembly.Memory` and wait for the
+  engine to collect it, or to end the Worker that owns it. UC.OS already has that unit: one
+  memory per process. Kernel memory is the one memory that can never be dropped.
+- **Collections.** Under Node, 2,000 memories created and dropped caused about one full
+  collection per 64 to 85 MiB of new wasm memory, and no minor collection ever: the trigger is
+  bytes registered, not garbage. Holding memories through a burst does not avoid collections.
+- **How many memories can live at once.** V8 reserves 8 GiB of address space for every
+  32-bit memory inside a 1 TB region: 128 by arithmetic, about 114 in practice per page in
+  desktop Chromium, since other users share the region (Workers too; 56 for 64-bit
+  memories). Firefox: 1,000 on desktop, 75 on Android arm64. Safari: 8 fast memories (3 on
+  some devices), then slower bounds-checked ones. A stress run on `main` with 62 live
+  processes and 1,500 starts had 0 failures; with 64 process slots `main` stays under the
+  Chromium limit, as long as dead memories are collected.
+- No cross-browser memory pressure signal was found. Safari does not fail a grow at its cap:
+  it reloads the tab.
+- Others: no project found shrinks a wasm heap. Emulators keep guest memory fixed and keep
+  disks outside it; systems with a process per Worker free memory by ending the Worker; large
+  applications keep bulk data in separate buffers; toolchains (wasi-libc, Emscripten) accept
+  that memory only grows. The nearest designs to UC.OS have one memory per process. The
+  upstream LLVM target for Linux on wasm is `wasm32-linux-muslwali`.
+
+## 3. The prototypes
+
+Each is a measurement in its own tree. Figures are before / after.
+
+| Problem | What was tried | Result |
+|---|---|---|
+| Full collections during bursts of process starts | Recycled process memories: programs import their memory, the host keeps a pool and zeroes on reuse, and `malloc` uses the room already in the memory | Collections for 2,000 starts 27 to 31 down to 3 (Node). Chromium starts, best / median: `/bin/true` 152 / 194 to 137 / 148 us; `sh -c :` median 274 to 185 us. Costs 3 to 9 MiB more resident memory; slower without the `malloc` change |
+| Dead processes keeping their memory alive | Clear the three kernel table entries at exit | 11 dead memories held after a burst on `main`, 0 with the change, 0.3 us per exit. On `main` (section 7) |
+| Kernel memory growing for good with files | (a) grow a file in place; (b) file data in JavaScript chunks; (c) file data in separate wasm memories (arenas) | (a) 85.9 to 43.6 MiB for one file, writes 36% faster, never released: on `main`. (b) kernel flat, but 64-byte reads 3.5 times slower in Chromium. (c) kernel flat, the memory goes back after `rm` and a collection: chosen, being built (section 7) |
+| Far more than 64 processes, and pages back at exit without a collection | Several processes in one memory (position-independent programs) | Works with 4 MiB regions, one memory instead of 2,001. No protection between processes, a stack overflow is silent, fork needs its own memory, programs 9.5% larger |
+| A long-running process keeping its high-water mark | Moving a process to a smaller memory; `vi` with one block per line | `vi` 31.9 to 19.7 MiB after a 2.6 MB file: on `main`. Moving processes: open |
+| Programs holding whole font files | Read fonts per glyph: keep the small tables (34 KB for FiraCode, 88 KB for the fallback), read each outline when it is drawn | Pixels identical over 175,656 renders. Default desktop 28.5 to 24.3 MB of wasm memory, three terminals 41.8 to 34.1 MB. Speed level, except a page of 3,300 different fallback symbols, 5 to 8% slower in Chromium |
+| The 12.9 MB boot image held whole in kernel memory | A lazy image: an index at boot, data on first use, programs compiled by the host from its own copy, unused clean files evicted | Kernel memory (Node): a shell 16.1 to 3.1 MB, the default desktop 22.9 to 13.7 MB. The shell up 25% sooner (Node). Every suite passes in six modes. A failed fetch after boot gives `EIO` or a killed program; no fallback without HTTP ranges |
+| Fonts and image together | The lazy image, per-glyph fonts, and image files filled 16 KiB at a time on read | Default desktop, kernel and processes: 51.5 to 34.3 MB in Node and Chromium (kernel 23.0 to 10.0). 90 suite runs in 10 modes, 0 failed. Costs under Node: the terminal as first process draws 19 to 25% later; the first read of the big font 0.5 to 5.8 ms. In Chromium (busy machine): the terminal's first frame 17.1 / 24.3 ms against 9.0 / 13.0 from a Blob, about 1.9 times; the first read of the big font 31 / 47 ms from a Blob, 138 / 218 over HTTP ranges, against 1.6 / 3.2 |
+| Pixel buffers | The terminal without its own surface, no kernel framebuffer, the keys box without surfaces, the window manager without window copies | The first three: -3.7, -3.7 and -1.6 MB with no speed cost under Node. In Chromium (interim, 10 of 16 rounds): the terminal without its own surface shows no cost; without the kernel framebuffer a typed character costs about a quarter more process CPU (1.29 best, 1.26 median). The window manager without window copies -4.8 MB, but repaint and drag 2.3 to 3.8 times slower and 8 checks failing. All four: -14.0 MB, the page 108.8 to 94.5 MB in Chromium |
+
+## 4. Where the page's memory goes
+
+Chromium 158 headless, proportional set size, median of 5:
+
+- The page's own renderer: 108.5 MB with `main`'s behaviour, 66.1 MB with the fonts, image and
+  block-fill prototypes together. An empty page is 18.4 MB.
+- Wasm memories: 51.5 MB in size, 37.0 MB of it resident (`main`); 34.3 MB and 20.4 MB
+  (combined prototypes).
+- Stacks: 9.44 MB reserved over 9 programs, 0.07 MB touched.
+- Pixels of one desktop: 22 to 26 MB over six buffers (section 3).
+- The boot image was in the page twice on `main` as measured: in the kernel and as a
+  JavaScript array kept alive by the backup dialog. The second copy is gone on `main`
+  (section 7).
+- Not UC.OS's: Chromium's own code pages 15.3 MB, its `malloc` 14.2 MB (4.3 in an empty page).
+- Further leads, not tried: the audio service process (19.4 MB, started by the audio context
+  made at boot), dropping caches while the tab is hidden (4 to 12 MB), the module cache (1.9 MB
+  per 50 programs).
+
+## 5. Boot and where the image bytes live
+
+Measured on a busy machine; medians are noisy.
+
+- With the image filled on demand, the terminal as first process makes 10 fetches before its
+  first frame: 0.4 to 1.6 ms each from a Blob, 3 to 7 ms each over HTTP ranges. A recorded boot
+  profile fetched in one request (the desktop's 41 requests become 1, 1.14 MB) brings the first
+  frame back near the old figure (best / median 9.9 / 15.9 ms from a Blob, 10.0 / 14.8 over
+  ranges, against 9.0 / 13.0 before), but costs 17 to 22 ms before the kernel starts. A stale
+  profile breaks nothing; it reads and compiles what the boot does not need.
+- Where the image is kept (Blob, HTTP ranges, Cache API, OPFS, IndexedDB): the page's memory
+  is 52 to 55 MB for all of them, against 84.9 MB the old way, and 69.7 MB the old way with
+  the image streamed into kernel memory and nothing kept (the nearest to what `main` does
+  now, which was not measured itself). These are proportional set sizes without file pages,
+  so they cannot be compared with section 4's totals. A Blob or IndexedDB costs the browser
+  process about 4.5 to 5 MB more than HTTP ranges, the Cache API or OPFS. A first visit
+  shows its first frame in 605 ms (ranges) to 1,176 ms (OPFS); later visits in 231 to 257 ms
+  from any stored source.
+- Offline, the stored sources boot and read; HTTP ranges give `EIO` in a running system and do
+  not boot. A changed image over ranges reads wrong bytes unless each answer is checked against
+  its ETag; with the check, the read fails cleanly.
+
+## 6. Reading studies
+
+Reading only; claims are labelled by source in the notes.
+
+- No project preempts running wasm. Parallel threads are Workers on a shared memory, which
+  needs cross-origin isolation in every browser. A signal inside a loop needs checks compiled
+  into the loop (about 10% reported elsewhere, 26 to 79% measured here earlier).
+- No wasm C library and no Linux-on-wasm kernel gives memory back on `munmap`. Clang cannot
+  address a second memory from C.
+- Chromium on Android and Windows ARM64 reserves a memory's declared maximum instead of 8 GiB
+  (inference from V8's source, no device tested). In Safari, a shared memory reserves its
+  declared maximum inside a 64 GiB cage (documented).
+- Elsewhere, `fork` copies the whole memory; one runtime does `vfork` without a copy, using
+  setjmp/longjmp. In Buildroot, 725 of 2,835 packages need an MMU (`fork`).
+- `wasm-ld` 23.1.5 has `--cooperative-threading` and `--page-size`; V8 has no custom page
+  sizes. Chrome 137 has Document-Isolation-Policy, another way to cross-origin isolation.
+- The module cache: about 38 KB per program, never freed (measured); that is where the 1.9 MB
+  per 50 programs of section 4 comes from.
+
+## 7. What is on `main`, and what is open
+
+On `main`:
+- The kernel table entries of an exited process are cleared (ARCHITECTURE.md section 2).
+- A file grows in place in kernel memory; unix socket buffers start at 4 KiB and grow; `vi`
+  keeps a line's text with its header (PERFORMANCE.md section 11).
+- The page lets go of the boot image after the backup dialog has hashed it.
+
+Chosen and being built: large files outside kernel memory, in arenas (DECISIONS.md, decision
+of 2026-12-01).
+
+Open choices these results raise, for the owners:
+- The `malloc` change (a program starts with 17 pages instead of 18) and programs importing
+  their memory (the pool).
+- What happens at the arenas' cap, and whether to keep a spare arena.
+- The default stack size (open from before).
+- The lazy image, per-glyph fonts and fewer pixel buffers: each trades memory for a cost
+  listed in section 3.
+- Several processes in one memory: more processes and no collection at exit, against no
+  protection between them.
+
+Not yet written up: a comparison with other Linux-on-wasm projects, a map of WebAssembly's
+memory limits and ways past them, and isolated processes inside one memory.
