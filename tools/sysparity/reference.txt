@@ -1,0 +1,323 @@
+# linux Linux 7.2.8-2-cachyos x86_64, uid 1000, 2026-12-01T02-14-43-341Z
+C brk basic query=ok nonzero=yes stable=yes grew=yes readback=yes restored=yes
+C brk refused query=ok low_unchanged=yes still=yes
+C mmap anon ret=ok aligned=yes zero=yes readback=yes unmap=0
+C mmap errors no_type=EINVAL len0=EINVAL bad_fd=EBADF validate_unknown=EINVAL private_unknown_ignored=ok fixed_unaligned=EINVAL
+C mmap file_private ret=ok mkfile=0 content=yes pread=1 file_unchanged=yes map_changed=yes unmap=0
+C mmap file_shared ret=ok mkfile=0 msync=0 pread=2 file_changed=yes unmap=0 close=0 reread=2 persisted=yes
+C mmap shared_sees_write ret=ok mkfile=0 pwrite=1 map_sees_write=yes unmap=0
+C mmap file_errors offset_unaligned=EINVAL mkfile=0 shared_write_rdonly=EACCES private_write_rdonly=ok
+C mmap fixed ret=ok fixed=ok at_addr=yes replaced_zero=yes neighbour_kept=yes unmap=0
+C mmap fixed_noreplace ret=ok busy=EEXIST kept=yes unmap_second=0 free=ok at_addr=yes unmap=0
+C munmap partial map=ok ret=0 middle_gone=ENOMEM ends_kept=yes again=0 rest=0
+C munmap errors map=ok unaligned=EINVAL len0=EINVAL ret=0
+C mremap grow_inplace map=ok ret=ok same_addr=yes kept=yes new_zero=yes
+C mremap shrink map=ok ret=ok same_addr=yes kept=yes tail_gone=ENOMEM
+C mremap maymove map=ok nomove=ENOMEM ret=ok moved=yes kept=yes new_zero=yes blocker_kept=yes
+C mremap errors map=ok bad_flags=EINVAL fixed_without_maymove=EINVAL unaligned=EINVAL new_len0=EINVAL unmapped=EFAULT
+C mprotect basic ret=0 readable=yes rw=0 writable=yes len0=0
+C mprotect errors bad_prot=EINVAL both_grows=EINVAL unaligned=EINVAL unmapped=ENOMEM restore=0
+C msync basic async=0 sync=0 invalidate=0 len0=0
+C msync errors async_and_sync=EINVAL bad_flags=EINVAL unaligned=EINVAL unmapped=ENOMEM
+C mlock basic ret=0 unlock=0 unaligned_rounds=0 unlock2=0 len0=0
+C mlock errors unmapped=ENOMEM
+C munlock basic ret=0 unmapped=ENOMEM
+C mlock2 basic ret=0 onfault=0 unlock=0 bad_flags=EINVAL unmapped=ENOMEM
+C mlockall future ret=0 undo=0
+C mlockall errors zero=EINVAL unknown=EINVAL onfault_alone=EINVAL
+C munlockall basic ret=0 twice=0
+C mincore basic ret=0 resident=yes low_bits_only=0 len0=0
+C mincore errors unaligned=EINVAL unmapped=ENOMEM bad_vec=EFAULT
+C madvise hints normal=0 random=0 sequential=0 willneed=0 back=0 len0=0
+C madvise dontneed ret=0 zeroed=yes next_kept=yes writable=yes
+C madvise errors bad_advice=EINVAL unaligned=EINVAL unmapped=ENOMEM
+C membarrier query ret=ok global=yes
+C membarrier global ret=0
+C membarrier errors query_flags=EINVAL bad_cmd=EINVAL
+C futex wait_values mismatch=EAGAIN match_timeout=ETIMEDOUT word_kept=5 zero_timeout=ETIMEDOUT bad_timespec=EINVAL negative_timespec=EINVAL
+C futex wake_none wake_one=0 wake_all=0 wake_zero=0 wake_bitset=0 wake_bitset_zero=EINVAL
+C futex private wait_mismatch=EAGAIN wait_timeout=ETIMEDOUT wake=0 bitset_mismatch=EAGAIN
+C futex bitset past_deadline=ETIMEDOUT bitset_zero=EINVAL mismatch=EAGAIN near_deadline=ETIMEDOUT bad_timespec=EINVAL
+C futex requeue requeue=0 cmp_mismatch=EAGAIN cmp_match=0 cmp_private=0 negative_wake=EINVAL negative_requeue=EINVAL
+C futex wake_op set=0 b_after_set=7 add=0 b_after_add=12 or_shift=0 b_after_or=268 andn=0 b_after_andn=264 xor=0 b_after_xor=503 a_untouched=0
+C futex errors unaligned_wait=EINVAL unaligned_wake=EINVAL badptr_wait=EFAULT badptr_wait_private=EFAULT badptr_timeout=EFAULT unknown_op=ENOSYS
+C gettid basic ret=ok is_pid=yes stable=yes
+C tkill probe self_zero=0 missing=ESRCH bad_signal=EINVAL tid_zero=EINVAL tid_negative=EINVAL
+C tkill deliver send=0 handled=1
+C tkill child probe_child=0 kill_child=0 killed=yes
+C set_tid_address basic ret=ok is_tid=yes null_is_tid=yes word_untouched=0
+C set_robust_list set_get set=0 get=0 same_head=yes len_is_size=yes get_self_pid=0 same_head_by_pid=yes
+C set_robust_list errors set_short=EINVAL set_long=EINVAL set_zero=EINVAL
+C get_robust_list errors self=0 missing=ESRCH badptr_head=EFAULT badptr_len=EFAULT
+C clone3 errors size_small=EINVAL size_zero=EINVAL unknown_flag=EINVAL bad_exit_signal=EINVAL stack_no_size=EINVAL sighand_no_vm=EINVAL thread_no_sighand=EINVAL
+C clone3 struct trailing_nonzero=E2BIG badptr=EFAULT
+C clone errors sighand_no_vm=EINVAL thread_no_sighand=EINVAL newns_with_fs=EINVAL newuser_with_fs=EINVAL pidfd_detached=EINVAL
+C rt_sigaction errors signal_0=EINVAL signal_65=EINVAL set_sigkill=EINVAL set_sigstop=EINVAL query_sigkill=0 sigsetsize_4=EINVAL sigsetsize_16=EINVAL bad_old_pointer=EFAULT
+C rt_sigaction raw_ignore query=0 default=yes set_ignore=0 old_default=yes now_ignored=yes ignored_kill=0 pending_after=0
+C rt_sigaction libc install=0 query=0 same_handler=yes restart_flag=yes siginfo_flag=no mask_kept=yes raw_handler_set=yes kill=0 hits=1 signal=10 set_kill_ignored=EINVAL
+C rt_sigaction ignore_discards kill=0 pending=yes ignore=0 still_pending=no
+C rt_sigaction sa_mask install=0 kill=0 hits=1 self_blocked_inside=1 sa_mask_blocked_inside=1 mask_after=no
+C rt_sigprocmask basic block=0 old=0 now=17179869696 block_more=0 unblock=0 old2=17179871744 now2=17179871232 setmask=0 now3=1
+C rt_sigprocmask unblockable set_all=0 sigkill_blocked=no sigstop_blocked=no mask=-262401
+C rt_sigprocmask errors bad_how=EINVAL bad_how_null_set=0 sigsetsize_4=EINVAL sigsetsize_16=EINVAL bad_set_pointer=EFAULT bad_old_pointer=EFAULT mask_unchanged=yes
+C rt_sigprocmask unblock_delivers hits_blocked=0 unblock=0 hits_after=1
+C rt_sigpending basic empty=0 set_empty=0 after_kill=0 set=17179869696 ignore_usr1=0 ignore_rt1=0 set_after_ignore=0
+C rt_sigpending errors sigsetsize_16=EINVAL sigsetsize_4=0 bad_pointer=EFAULT
+C rt_sigpending delivered kill=0 hits=1 set=0
+C rt_sigsuspend pending suspend=EINTR hits=1 signal=10 mask_restored=yes
+C rt_sigsuspend timer suspend=EINTR hits=1 signal=14 mask_after=10240
+C rt_sigsuspend errors sigsetsize_4=EINVAL bad_pointer=EFAULT
+C kill self signal_0=0 group_0=0 blocked=0 wait=10 code=0 pid_self=yes uid_self=yes
+C kill errors missing_pid=ESRCH missing_group=ESRCH signal_65=EINVAL signal_neg=EINVAL init_not_ours=EPERM init_term=EPERM
+C kill child spawn=ok probe=0 term=0 signaled=yes termsig=15
+C kill group spawn=ok child_leads=yes group_probe=0 group_term=0 termsig=15
+C tgkill basic self_0=0 self_usr1=0 wait=10 code=-6 pid_self=yes uid_self=yes
+C tgkill errors tgid_0=EINVAL tid_0=EINVAL tid_neg=EINVAL signal_65=EINVAL missing_tid=ESRCH wrong_group=ESRCH child_own=0
+C tkill basic self_0=0 self_usr2=0 wait=12 code=-6 pid_self=yes
+C tkill errors tid_0=EINVAL tid_neg=EINVAL signal_65=EINVAL missing=ESRCH
+C rt_sigqueueinfo self queue=0 wait=35 signo=35 code=-1 value=1234 pid_self=yes uid_self=yes self_user_code=0 wait2=35 code2=0
+C rt_sigqueueinfo other spawn=ok user_code=EPERM kernel_code=EPERM tkill_code=EPERM queue_code=0 termsig=15
+C rt_sigqueueinfo errors missing=ESRCH signal_65=EINVAL bad_pointer=EFAULT init_not_ours=EPERM
+C rt_tgsigqueueinfo basic queue=0 wait=36 signo=36 code=-1 value=77
+C rt_tgsigqueueinfo errors tgid_0=EINVAL tid_0=EINVAL missing_tid=ESRCH signal_65=EINVAL bad_pointer=EFAULT other_user_code=EPERM wrong_group=ESRCH
+C rt_sigtimedwait pending wait=35 signo=35 code=-1 value=99 pid_self=yes now_clear=yes null_info=10
+C rt_sigtimedwait timeout short=EAGAIN waited_15ms=yes under_2s=yes poll=EAGAIN empty_set=EAGAIN
+C rt_sigtimedwait errors nsec_1e9=EINVAL negative=EINVAL sigsetsize_4=EINVAL bad_set=EFAULT bad_timeout=EFAULT
+C rt_sigtimedwait unblocked wait=14 code=128 hits=0
+C sigaltstack basic query=0 initial_flags=2 initial_size_0=yes set=0 old_flags=2 flags=0 sp_same=yes size=65536 disable=0 disabled_flags=2 disabled_size_0=yes
+C sigaltstack flags onstack_flag=0 onstack_reads=0 autodisarm=0 autodisarm_kept=yes
+C sigaltstack errors too_small=ENOMEM bad_flags=EINVAL bad_flags2=EINVAL bad_pointer=EFAULT bad_old_pointer=EFAULT flags_unchanged=2
+C sigaltstack runs_on install=0 kill=0 hits=1 on_alt_stack=1 flags_inside=1 without_onstack=0
+C sigaltstack_inside flags kill=0 hits=1 raw_flags_inside=1 flags_after=0
+C signal_queue rt_three q1=0 q2=0 q3=0 delivered=3 values=1,2,3 then=EAGAIN
+C signal_queue rt_kill delivered=2
+C signal_queue standard_coalesce k1=0 k2=0 q3=0 delivered=1
+C signal_queue order order=12,35,36,36
+C sa_flags siginfo install=0 queue=0 hits=1 signo=35 code=-1 value=4321 pid_self=1 uid_self=1 kill_code=0 kill_pid_self=1
+C sa_flags resethand install=0 kill=0 hits=1 blocked_inside=1 now_default=yes resethand_flag_left=yes
+C sa_flags nodefer blocked_inside=0 kill=0 hits=2 max_depth=2
+C sa_flags defer kill=0 hits=2 max_depth=1
+C sa_flags eintr pipe=0 read=EINTR hits=1 read_again=1
+C sa_flags restart pipe=0 read=1 hits=1 read_again=EAGAIN
+C sa_siginfo_ucontext non_null kill=0 hits=1 ucontext_non_null=1
+C sigchld_blocked pending spawn=ok pending=yes wait=17 code=1 pid_child=yes status=3 child_exited=yes exit_status=3
+C sigchld handler spawn=ok hits=1 code=1 status=4
+C waitid exit spawn=ok ret=0 signo=17 code=1 pid_matches=yes status=3
+C waitid killed spawn=ok kill=0 ret=0 code=2 status=15
+C waitid nohang ret=0 pid_zeroed=0
+C waitid nowait peek=0 peek_status=5 take=0 take_status=5 again=ECHILD
+C waitid errors no_children=ECHILD bad_idtype=EINVAL no_options=EINVAL bad_options=EINVAL
+C wait4 rusage pid_matches=yes status=0
+C getsid basic self=ok zero_is_self=yes missing=ESRCH child_inherits=yes
+C getsid new_session child_leads=yes setsid_ok=0
+C getrlimit basic ret=0 soft_le_hard=yes bad_resource=EINVAL
+C setrlimit soft lower_soft=0 soft_now=16 dup_above=EINVAL dup_until_full=EMFILE restore=0
+C setrlimit errors soft_above_hard=EINVAL raise_hard=EPERM bad_resource=EINVAL
+C prlimit64 basic get=0 soft_le_hard=yes set=0 prev_is_old=yes soft_now=12 restore=0 init_process=EPERM missing_pid=ESRCH bad_resource=EINVAL
+C prlimit64 child read_child=0 soft_le_hard=yes
+C getrusage basic self=0 children=0 thread=0 bad_who=EINVAL bad_pointer=EFAULT
+C times basic ret=ok fields_set=yes null_ok=ok
+C getpriority basic raw_self=ok in_range=yes bad_which=EINVAL missing=ESRCH
+C setpriority lower set_child_10=0 child_raw=10 clamp_99=0 child_raw_clamped=1 self_unchanged=0
+C sched_getscheduler policy getscheduler=ok normal_class=yes missing=ESRCH getparam=0 priority=0 max_fifo=99 min_fifo=1 max_other=0 max_bad=EINVAL set_other=0 other_with_prio=EINVAL bad_policy=EINVAL setparam=0
+C sched_rr_get_interval basic rr_interval=0 filled=yes missing=ESRCH
+C sched_getaffinity basic get=ok cpu0=yes too_small=EINVAL set_cpu0=0 set_empty=EINVAL
+C prctl name set=0 get=0 name=spname set_long=0 truncated=abcdefghijklmno
+C prctl misc set_pdeathsig=0 get_pdeathsig=0 pdeathsig=10 bad_pdeathsig=EINVAL nnp_before=0 nnp_bad_args=EINVAL bad_option=EINVAL
+C personality basic query=0 set_linux=0 query_again=0
+C clock_gettime all_ids id0=0 id0_valid=yes id1=0 id1_valid=yes id2=0 id2_valid=yes id3=0 id3_valid=yes id4=0 id4_valid=yes id5=0 id5_valid=yes id6=0 id6_valid=yes id7=0 id7_valid=yes id8=0 id8_valid=yes id9=0 id9_valid=yes id11=0 id11_valid=yes
+C clock_gettime monotonic ret=yes went_back=0 boottime_ge_monotonic=yes raw_forward=yes
+C clock_gettime realtime ret=yes after_2025=yes tai_ge_realtime=yes tai_close=yes coarse_close=yes
+C clock_gettime cputime ret=yes process_grew=yes thread_grew=yes
+C clock_gettime errors bad_id=EINVAL id_10=EINVAL minus_one=EINVAL bad_pointer=EFAULT
+C clock_getres all_ids id0=0 id0_sane=yes id1=0 id1_sane=yes id2=0 id2_sane=yes id3=0 id3_sane=yes id4=0 id4_sane=yes id5=0 id5_sane=yes id6=0 id6_sane=yes id7=0 id7_sane=yes id8=0 id8_sane=yes id9=0 id9_sane=yes id11=0 id11_sane=yes
+C clock_getres errors null_ok=0 bad_id=EINVAL bad_id_null=EINVAL bad_pointer=EFAULT
+C clock_nanosleep relative ret=0 at_least=yes not_much_more=yes realtime=0 realtime_at_least=yes realtime_not_much_more=yes zero=0
+C clock_nanosleep abstime past_mono=0 past_real=0 past_at_once=yes future_mono=0 reached=yes not_much_more=yes future_real=0 real_reached=yes past_boottime=0 past_tai=0
+C clock_nanosleep errors bad_clock=EINVAL raw=EOPNOTSUPP mono_coarse=EOPNOTSUPP real_coarse=EOPNOTSUPP thread_cpu=EOPNOTSUPP process_cpu_abs_past=0 nsec_negative=EINVAL nsec_1e9=EINVAL sec_negative=EINVAL bad_pointer=EFAULT
+C clock_nanosleep eintr spawn=ok ret=EINTR handled=1 rem_positive=yes rem_below_request=yes rem_nsec_valid=yes
+C clock_nanosleep eintr_abs spawn=ok ret=EINTR handled=1 rem_untouched=yes
+C nanosleep basic ret=0 at_least=yes not_much_more=yes zero=0
+C nanosleep errors nsec_1e9=EINVAL nsec_negative=EINVAL sec_negative=EINVAL bad_pointer=EFAULT
+C nanosleep eintr spawn=ok ret=EINTR handled=1 rem_positive=yes rem_below_request=yes
+C nanosleep eintr_restart spawn=ok ret=EINTR handled=1
+C clock_settime unprivileged realtime=EPERM monotonic=EINVAL boottime=EINVAL tai=EINVAL process_cpu=EINVAL bad_id=EINVAL realtime_bad_nsec=EINVAL bad_pointer=EFAULT
+C settimeofday unprivileged set=EPERM tz_only=EPERM both_null=EPERM bad_usec=EINVAL negative_usec=EINVAL bad_pointer=EFAULT
+C gettimeofday basic ret=0 usec_valid=yes near_realtime=yes with_tz=0 null_tv=0 bad_pointer=EFAULT
+C adjtimex read ret=ok state_known=yes
+C adjtimex set offset=EPERM frequency=EPERM bad_pointer=EFAULT
+C clock_adjtime basic read=ok state_known=yes monotonic=EOPNOTSUPP bad_id=EINVAL set=EPERM
+C timer_create none ret=0 id_set=yes second=0 distinct=yes delete=0 delete2=0
+C timer_create signal ret=0 delete=0 null_sevp=0 delete_null=0 process_cpu=0 boottime=0
+C timer_create errors bad_clock=EINVAL raw=EOPNOTSUPP bad_notify=EINVAL signo_0=EINVAL signo_65=EINVAL bad_sevp=EFAULT
+C timer_settime relative ret=0 get=0 left_le_set=yes left_gt_half=yes no_interval=yes
+C timer_settime abstime ret=0 left_le_set=yes left_gt_half=yes past=0 past_expired=yes
+C timer_settime old_value ret=0 old_le_2s=yes old_gt_1s=yes disarm=0 old_le_1s=yes disarmed=yes
+C timer_settime interval ret=0 fired_3=yes signal=10 interval_kept=yes value_le_interval=yes
+C timer_settime oneshot ret=0 not_early=yes fired=1
+C timer_settime errors bad_id=EINVAL nsec_1e9=EINVAL interval_nsec_1e9=EINVAL negative=EINVAL bad_pointer=EFAULT null_value=EINVAL
+C timer_gettime remaining ret=0 below_set=yes positive=yes nsec_valid=yes no_interval=yes
+C timer_gettime unarmed ret=0 zero=yes bad_pointer=EFAULT bad_id=EINVAL
+C timer_getoverrun blocked before=0 handled=yes overrun_ge_10=yes
+C timer_getoverrun errors fresh=0 bad_id=EINVAL deleted=EINVAL
+C timer_delete basic ret=0 again=EINVAL settime_after=EINVAL gettime_after=EINVAL bad_id=EINVAL negative_id=EINVAL
+C timer_delete armed ret=0 fired_after_delete=0
+C setitimer real ret=0 not_early=yes fired=1 get=0 expired=yes
+C setitimer periodic ret=0 fired_3=yes interval_kept=yes disarm=0
+C setitimer old_value ret=0 old_le_2s=yes old_gt_1s=yes disarm=0 old_le_1s=yes
+C setitimer cpu virtual=0 prof=0 get_virtual=0 virtual_left=yes get_prof=0 prof_left=yes virtual_disarmed=yes
+C setitimer prof_fires ret=0 fired=1 signal=27
+C setitimer errors bad_which=EINVAL usec_1e6=EINVAL usec_negative=EINVAL bad_pointer=EFAULT
+C getitimer basic ret=0 unarmed=yes virtual=0 prof=0 bad_which=EINVAL bad_pointer=EFAULT
+C sendfile to_pipe ret=11 data=yes pos_moved=11
+C sendfile offset ret=5 off_now=11 in_pos_kept=0 out_pos=5 data=yes past_end=0 off_past_end=100
+C sendfile errors append_dest=EINVAL bad_in=EBADF bad_out=EBADF count_zero=0 in_pos=0 in_writeonly=EBADF bad_offptr=EFAULT
+C copy_file_range basic ret=8 in_pos=8 out_pos=8 data=yes at_eof=0 len_zero=0
+C copy_file_range offsets ret=3 off_in=5 off_out=3 in_pos_kept=0 out_pos_kept=0 data=yes
+C copy_file_range errors overlap=EINVAL flags=EINVAL dir_in=EISDIR bad_fd=EBADF pipe_out=EINVAL
+C splice file_to_pipe ret=4 data=yes off_now=6 pos_kept=0 no_off=3 pos_moved=3 len_zero=0
+C splice pipe_to_file ret=3 pos=3 data=yes with_off=2 off_now=12 pos_kept=3
+C splice errors no_pipe=EINVAL off_on_pipe=ESPIPE bad_flags=EINVAL bad_fd=EBADF
+C splice nonblock empty_pipe=EAGAIN no_writer=0
+C tee basic ret=5 copy=yes left_in_first=yes partial=2 partial_copy=yes
+C tee errors same_pipe=EINVAL file_in=EINVAL wrong_ends=EBADF bad_flags=EINVAL empty_nonblock=EAGAIN
+C vmsplice basic ret=5 data=yes nr_zero=0
+C vmsplice read_end ret=3 data=yes
+C vmsplice errors not_pipe=EBADF bad_flags=EINVAL bad_fd=EBADF
+C pselect6 ready ret=2 read_set=yes write_set=yes left_le_5s=yes left_gt_4s=yes write_end_not_readable=0
+C pselect6 timeout ret=0 bit_cleared=yes left_zero=yes no_fds=0
+C pselect6 errors bad_fd=EBADF negative_n=EINVAL bad_nsec=EINVAL bad_set_ptr=EFAULT bad_sigsetsize=EINVAL
+C pselect6 sigmask ret_blocked=0 handler_ran=0 still_pending=yes ret_unblocked=EINTR handler_ran_after=1 mask_restored=yes
+C ppoll ready ret=2 rev0=1 rev1=4 rev_negative_fd=0 left_le_5s=yes left_gt_4s=yes
+C ppoll timeout ret=0 revents=0 left_zero=yes hup=1 hup_revents=16
+C ppoll errors closed_fd=1 nval=yes bad_ptr=EFAULT huge_nfds=EINVAL bad_nsec=EINVAL bad_sigsetsize=EINVAL
+C ppoll sigmask ret_blocked=0 handler_ran=0 still_pending=yes ret_unblocked=EINTR handler_ran_after=1 mask_restored=yes
+C socketpair stream ret=0 write01=4 read1=yes write10=4 read0=yes eof=0
+C socketpair dgram ret=0 first=3 second=2
+C socketpair seqpacket ret=0 first=3 second=2
+C socketpair flags ret=0 cloexec0=yes cloexec1=yes nonblock0=yes nonblock1=yes empty_read=EAGAIN plain_no_cloexec=yes plain_blocking=yes
+C socketpair errors inet=EOPNOTSUPP bad_type=EINVAL bad_family=EAFNOSUPPORT bad_protocol=EPROTONOSUPPORT raw_is_dgram=0 packet=ESOCKTNOSUPPORT bad_flag_bit=EINVAL bad_ptr=EFAULT
+C accept4 basic ret=ok listen=ok connect=ok cloexec=yes blocking=yes data=yes
+C accept4 addr ret=ok addrlen=2 family=1 nonblock=yes no_cloexec=yes
+C accept4 errors empty_nonblock=EAGAIN bad_flags=EINVAL not_socket=ENOTSOCK bad_fd=EBADF not_listening=EINVAL
+C sendmmsg stream sent=3 len0=1 len1=2 len2=3 received=3 rlen0=1 rlen1=2 rlen2=3 data=yes
+C sendmmsg errors not_socket=ENOTSOCK vlen0=0 bad_fd=EBADF peer_gone=EPIPE
+C recvmmsg stream ret=3 len0=1 len1=2 len2=3 len3_untouched=99 data=yes vlen0=0
+C recvmmsg errors empty=EAGAIN not_socket=ENOTSOCK bad_fd=EBADF eof=1
+C fadvise64 basic normal=0 sequential=0 willneed=0 dontneed=0 pos_kept=0
+C fadvise64 errors bad_advice=EINVAL pipe=ESPIPE bad_fd=EBADF
+C readahead basic ret=0 pos_kept=0 pipe=EINVAL write_only=EBADF bad_fd=EBADF
+C sync_file_range basic ret=0 no_flags=0 bad_flags=EINVAL negative_off=EINVAL pipe=ESPIPE bad_fd=EBADF
+C close_range basic ret=0 fd40=EBADF fd41=EBADF fd42=0 empty_range=0 to_max=0 fd42_after=EBADF
+C close_range cloexec ret=0 fd50=1 fd51=0
+C close_range errors first_gt_last=EINVAL bad_flags=EINVAL
+C openat2 basic ret=ok data=yes create=ok mode=384 exists=EEXIST cloexec=yes
+C openat2 size too_small=EINVAL larger_zero_tail=ok larger_nonzero_tail=E2BIG bad_ptr=EFAULT
+C openat2 flags unknown_resolve=EINVAL mode_without_creat=EINVAL unknown_flag=EINVAL mode_too_big=EINVAL
+C openat2 resolve beneath_dotdot=EXDEV beneath_inside=ok beneath_absolute=EXDEV no_symlinks=ELOOP no_symlinks_plain=ok symlink_followed=ok
+C fifo mknodat mknod=0 is_fifo=yes perm=420 exists=EEXIST chardev=EPERM regular=0
+C fifo open mknod=0 writer_alone=ENXIO reader=ok writer=ok empty_read=EAGAIN write=3 data=yes lseek=ESPIPE eof=0 rdwr=ok
+C fcntl_pipe_sz basic get=ok ge_4096=yes set_64k=ok set_ge_64k=yes get_ge_64k=yes too_big=EPERM not_pipe=EBADF
+C fcntl_pipe_sz busy write=8192 shrink_busy=EBUSY shrink_empty=4096 get_after=4096
+C fcntl_owner setown set_self=0 get_is_self=yes set_group=0 get_is_group=yes set_zero=0 get_zero=0 set_missing=ESRCH bad_fd=EBADF
+C fcntl_owner async set=0 async_on=yes clear=0 async_off=yes
+C ioctl_fio fionread ret=0 pipe_bytes=5 file=0 file_left=7 socket=0 socket_bytes=3 unknown_request=ENOTTY
+C ioctl_fio fionbio ret=0 nonblock_on=yes empty_read=EAGAIN off=0 nonblock_off=yes
+C lseek_holes sparse pwrite=1 size=1048577 data0=ok data0_in_range=yes hole0=ok hole0_in_range=yes data_last=1048576 hole_last=1048577 data_eof=ENXIO hole_eof=ENXIO data_past=ENXIO
+C lseek_holes small data0=0 hole0=ok hole0_in_range=yes pipe=ESPIPE bad_whence=EINVAL
+C mount eperm ret=EPERM
+C umount2 eperm ret=EPERM detach=EPERM bad_flags=EINVAL
+C pivot_root eperm ret=EPERM
+C mq_open create create=ok excl_again=EEXIST open_existing=ok distinct_fds=yes creat_existing=ok maxmsg=4 msgsize=64 unlink=0
+C mq_open errors missing=ENOENT maxmsg_over_limit=EINVAL maxmsg_huge=EINVAL maxmsg_zero=EINVAL msgsize_neg=EINVAL still_missing=ENOENT slash_inside=EACCES empty_name=ENOENT bad_pointer=EFAULT
+C mq_open mode create_readonly_mode=ok open_write=EACCES open_read=ok
+C mq_unlink basic unlink=0 again=ENOENT open_after=ENOENT send_after=0 recv_after=1 empty_name=ENOENT
+C mq_timedsend priority send_p1=0 send_p5=0 send_p3=0 send_p3b=0 recv0=4 prio0=5 text0=five recv1=5 prio1=3 text1=three recv2=7 prio2=3 text2=three-b recv3=3 prio3=1 text3=one
+C mq_timedsend errors too_long=EMSGSIZE prio_max=EINVAL bad_pointer=EFAULT prio_top=0 fill=0 full_nonblock=EAGAIN bad_fd=EBADF not_a_queue=EBADF readonly_fd=EBADF
+C mq_timedsend timeout fill=0 full_past_timeout=ETIMEDOUT full_bad_timeout=EINVAL full_30ms=ETIMEDOUT
+C mq_timedreceive errors empty_past_timeout=ETIMEDOUT empty_30ms=ETIMEDOUT small_buffer=EMSGSIZE exact_buffer=5 bad_fd=EBADF writeonly_fd=EBADF empty_nonblock=EAGAIN
+C mq_timedreceive wakeup create=ok recv=10 text=from-child prio=7 child=0
+C mq_getsetattr basic get=0 flags=0 maxmsg=5 msgsize=100 curmsgs=2 set_nonblock=0 old_flags=0 now_nonblock=yes maxmsg_unchanged=5 empty_now_eagain=EAGAIN clear=0
+C mq_getsetattr errors bad_fd=EBADF not_a_queue=EBADF bad_flags=EINVAL bad_pointer=EFAULT both_null=0
+C mq_notify register register=0 again_busy=EBUSY unregister=0 unregister_again=0 register_none=0 bad_signal=EINVAL bad_notify=EINVAL bad_fd=EBADF not_a_queue=EBADF
+C mq_notify signal register=0 pending_before=no send=0 pending_after_send=yes delivered=1 si_code=-3 si_pid_self=yes register_again=0 pending_nonempty=no
+C msgget basic private=ok private_no_creat=ok private_distinct=yes key_create=ok key_excl_again=EEXIST key_open_same=yes key_creat_same=yes missing_key=ENOENT key_gone=ENOENT
+C msgget perm create_0400=ok read_open=yes write_open=EACCES send_denied=EACCES
+C msgsnd basic send=0 type_zero=EINVAL type_negative=EINVAL size_zero=0 size_negative=EINVAL bad_id=EINVAL bad_pointer=EFAULT qnum=2 cbytes=5
+C msgsnd full stat=0 lower_qbytes=0 send_63=0 send_full_nowait=EAGAIN send_small_fits=0 send_full_interrupted=EINTR alarm_ran=yes
+C msgrcv types neg2=3 neg2_type=1 neg2_text=one pos2=3 pos2_type=2 zero=5 zero_type=3 zero_text=three except4=5 except4_type=1 pos9_nowait=ENOMSG neg9=4 neg9_type=4 empty_nowait=ENOMSG
+C msgrcv size too_small=E2BIG still_queued=4 truncated=abcd now_empty=ENOMSG size_negative=EINVAL bad_id=EINVAL bad_pointer=EFAULT
+C msgrcv block msgget=ok interrupted=EINTR alarm_ran=yes woken=10 text=from-child child=0 lspid_child=yes lrpid_self=yes
+C msgctl stat stat_empty=0 qnum0=0 mode=416 cuid_self=yes uid_self=yes key_private=yes lspid0=0 qnum2=2 cbytes=8 lspid_self=yes stat_bad_pointer=EFAULT bad_cmd=EINVAL
+C msgctl set set_mode=0 mode_now=420 raise_qbytes=EPERM give_to_root=0
+C msgctl rmid rmid=0 rmid_again=EINVAL stat_after=EINVAL send_after=EINVAL recv_after=EINVAL negative_id=EINVAL
+C semget basic private=ok stat=0 nsems=3 mode=384 cuid_self=yes initial_val=0 key_create=ok key_excl_again=EEXIST key_open_zero=yes key_open_fewer=yes key_open_more=EINVAL missing_key=ENOENT
+C semget errors nsems_over=EINVAL nsems_zero=EINVAL nsems_neg=EINVAL
+C semop basic inc=0 val1=1 inc3=0 dec2=0 val2=2 dec_too_much_nowait=EAGAIN zero_wait_nonzero_nowait=EAGAIN zero_wait_on_zero=0 bad_semnum=EFBIG nsops_zero=EINVAL bad_pointer=EFAULT bad_id=EINVAL getpid_self=yes
+C semop atomic second_blocks=EAGAIN first_not_applied=0 both_apply=0 val0=1 val1=0 same_twice_blocks=EAGAIN val0_after=1
+C semop undo semget=ok child=0 undone=0 own_undo=0 val=2
+C semop rmid_wakes semget=ok ncnt=1 rmid=0 child=EIDRM
+C semtimedop basic timeout=EAGAIN bad_timeout=EINVAL negative_timeout=EINVAL inc=0 dec=0 null_timeout_nowait=EAGAIN
+C semtimedop wakeup semget=ok woken=0 child=0 val=0 getpid_self=yes
+C semctl vals setval=0 getval=5 setval_sets_pid=yes setall=0 getall=0 all0=1 all1=2 all2=3 ncnt=0 zcnt=0 setval_max=0 setval_over=ERANGE setval_neg=ERANGE setall_over=ERANGE getval_after_bad_setall=32767
+C semctl errors semnum_out=EINVAL semnum_neg=EINVAL bad_cmd=EINVAL getall_bad_pointer=EFAULT stat_bad_pointer=EFAULT bad_id=EINVAL rmid=0 getval_after=EINVAL rmid_again=EINVAL semop_after=EINVAL
+C semctl counts semget=ok ncnt_waiting=1 zcnt=0 release=0 child=ok val=0 ncnt_after=0 getpid_child=yes
+C semctl set set_mode=0 mode_now=416 give_to_root=0
+C shmat basic create=ok attach=0 zeroed=yes attach2=0 shared=yes detach=0 detach_again=EINVAL rmid=0
+C shmget errors size_zero=EINVAL missing_key=ENOENT bad_id_attach=EINVAL
+C epoll_create1 basic plain=ok plain_cloexec=0 cloexec=ok cloexec_flag=1 bad_flags=EINVAL
+C epoll_ctl ops add=0 add_again=EEXIST mod=0 del=0 del_again=ENOENT mod_missing=ENOENT bad_op=EINVAL bad_event_ptr=EFAULT
+C epoll_ctl targets regular_file=EPERM itself=EINVAL bad_fd=EBADF not_epoll=EINVAL nest=0 loop=ELOOP
+C epoll_ctl exclusive add_exclusive=0 mod_exclusive=EINVAL mod_on_exclusive=EINVAL exclusive_oneshot=EINVAL
+C epoll_pwait level empty=0 ready=1 events=1 data=yes again=1 both=2 max_one=1
+C epoll_pwait edge first=1 events=1 second=0 after_write=1
+C epoll_pwait oneshot first=1 disabled=0 add_again=EEXIST rearm=0 after_rearm=1 new_data=yes
+C epoll_pwait hup ret=1 events=16
+C epoll_pwait errors max_zero=EINVAL max_negative=EINVAL bad_fd=EBADF not_epoll=EINVAL timeout_10ms=0 bad_sigsetsize=EINVAL bad_events_ptr=EFAULT
+C epoll_pwait2 basic zero=0 ten_ms=0 bad_nsec=EINVAL max_zero=EINVAL ready_no_timeout=1 data=yes
+C eventfd2 counter create=ok write=8 read=8 sum=7 empty=EAGAIN fill=8 overflow=EAGAIN
+C eventfd2 semaphore create=ok r1=8 r2=8 r3=EAGAIN v1=1 v2=1
+C eventfd2 errors bad_flags=EINVAL write_max=EINVAL read_short=EINVAL write_short=EINVAL cloexec=1
+C signalfd4 usr1 create=ok empty=EAGAIN read=128 signo=10 code=0 pid=yes uid=yes consumed=EAGAIN short_buffer=EINVAL
+C signalfd4 update create=ok same_fd=yes old_signal=EAGAIN new_signal=128 signo=12 take_pending=128 pending_signo=10
+C signalfd4 errors bad_flags=EINVAL bad_size=EINVAL not_signalfd=EINVAL bad_fd=EBADF bad_mask_ptr=EFAULT
+C signalfd4_sigchld child_exit create=ok ready=1 read=128 signo=17 code=1 status=7 pid=yes
+C timerfd_create basic monotonic=ok realtime=ok boottime=ok bad_clock=EINVAL cputime_clock=EINVAL bad_flags=EINVAL alarm_unprivileged=EPERM
+C timerfd_settime relative set=0 read_early=EAGAIN ready=1 read=8 expired=yes read_again=EINVAL
+C timerfd_settime interval set=0 read=8 several=yes
+C timerfd_settime abstime set_past=0 ready=1 read=8 count=1
+C timerfd_settime errors bad_flags=EINVAL not_timerfd=EINVAL bad_fd=EBADF bad_nsec=EINVAL negative_nsec=EINVAL bad_ptr=EFAULT
+C timerfd_gettime basic disarmed=0 zeros=yes read_disarmed=EAGAIN armed=0 interval=yes remaining=yes disarm=0 old_value=yes zeros_after=yes not_timerfd=EINVAL bad_fd=EBADF
+C inotify_init1 basic plain=ok nonblock=ok cloexec=1 read_empty=EAGAIN bad_flags=EINVAL
+C inotify_add_watch create add=ok same_wd_again=yes events=1 wd=yes mask=256 name=newfile len_ok=yes dir_events=1 dir_mask=1073742080 del_events=1 del_mask=512 del_name=newfile
+C inotify_add_watch modify add=ok events=1 wd=yes mask=2 len=0
+C inotify_add_watch move add=ok rename=0 events=2 mask0=64 name0=a mask1=128 name1=b cookie_shared=yes
+C inotify_add_watch errors missing=ENOENT zero_mask=EINVAL bad_fd=EBADF not_inotify=EINVAL onlydir_file=ENOTDIR first=ok mask_create_existing=EEXIST
+C inotify_rm_watch basic rm=0 events=1 wd=yes mask=32768 no_more=EAGAIN rm_again=EINVAL bad_wd=EINVAL bad_fd=EBADF
+C setxattr basic set=0 create_existing=EEXIST replace_missing=ENODATA replace=0 create_new=0 bad_flags=EINVAL
+C setxattr names no_prefix=EOPNOTSUPP unknown_ns=EOPNOTSUPP empty_user=EINVAL trusted=EPERM name_too_long=ERANGE missing_file=ENOENT value_too_big=E2BIG
+C getxattr basic size_query=5 get=5 value=hello too_small=ERANGE missing=ENODATA trusted=ENODATA no_prefix=EOPNOTSUPP missing_file=ENOENT
+C listxattr basic empty=0 size_query=15 list=15 both_names=yes too_small=ERANGE missing_file=ENOENT
+C removexattr basic remove=0 get_after=ENODATA remove_again=ENODATA no_prefix=EOPNOTSUPP
+C lsetxattr basic on_link=EPERM on_file=0 follow_set=0
+C lgetxattr basic on_link=ENODATA follow_get=5 on_file=5
+C llistxattr basic on_link=0 follow_list=7
+C lremovexattr basic on_link=EPERM on_file=0
+C fsetxattr basic set=0 create_existing=EEXIST bad_fd=EBADF seen_by_path=3
+C fgetxattr basic get=3 value=abc missing=ENODATA bad_fd=EBADF
+C flistxattr basic list=7 bad_fd=EBADF
+C fremovexattr basic remove=0 again=ENODATA bad_fd=EBADF
+C memfd_create basic create=ok write=5 pread=5 data=hello link=/memfd:spmem_(deleted) cloexec=1 no_sealing_seals=1 no_sealing_add=EPERM
+C memfd_create seals create=ok initial=0 add_write=0 after_add=8 write_sealed=EPERM grow_ok=0 add_shrink_seal=0 shrink_sealed=EPERM add_after_seal=EPERM
+C memfd_create errors name_249=ok name_250=EINVAL bad_flags=EINVAL bad_name_ptr=EFAULT
+C rseq errors bad_flags=EINVAL bad_len=EINVAL unregister_unknown=EINVAL
+C rseq register bad_len=EINVAL misaligned=EINVAL bad_ptr=EFAULT unregister_none=EINVAL register=0 cpu_id_set=yes again=EBUSY wrong_sig=EPERM other_len=EINVAL other_area=EINVAL unregister_wrong_sig=EPERM unregister=0 unregister_again=EINVAL child_status=0
+C pidfd_open child open=ok cloexec=1 running=0 exited=1 nonblock=ok
+C pidfd_open errors missing=ESRCH bad_flags=EINVAL zero=EINVAL negative=EINVAL
+C pidfd_send_signal term open=ok probe=0 bad_flags=EINVAL bad_signal=EINVAL term=0 reaped=yes termsig=15 after_reap=ESRCH
+C pidfd_send_signal errors not_pidfd=EBADF bad_fd=EBADF
+C pidfd_getfd self getfd=ok new_fd=yes cloexec=1 shared_offset=3 read_char=100 offset_back=4
+C pidfd_getfd errors bad_flags=EINVAL bad_target=EBADF not_pidfd=EBADF bad_fd=EBADF
+C name_to_handle_at basic size_query=EOVERFLOW size_filled=yes get=0 missing=ENOENT bad_flags=EINVAL huge_size=EINVAL
+C open_by_handle_at unprivileged handle=0 open=EPERM
+C io_uring_setup errors zero_entries=EINVAL bad_flags=EINVAL resv_set=EINVAL bad_params_ptr=EFAULT
