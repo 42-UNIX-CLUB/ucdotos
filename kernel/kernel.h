@@ -45,6 +45,7 @@ void panic(const char *msg);
 void *kmalloc(usize n);
 void *kzalloc(usize n);
 void *krealloc(void *p, usize n);
+int kextend(void *p, usize n);  /* grow a block where it is; 0 if it cannot */
 void kfree(void *p);
 u32 kmem_used(void);
 
@@ -183,6 +184,7 @@ void procfs_init(void);
 void store_apply(void);              /* kmain: after the image, before init */
 void store_statfs(u64 *total, u64 *free);
 long store_need_data(struct inode *i);
+void store_replaced_data(struct inode *i);
 #define S_LAZY_BIT 8 /* inode->sflags: contents still in the store (store.c) */
 #define S_PERSIST_BIT 1 /* inode->sflags: in the persistent part of the tree */
 long store_room(struct inode *i, u32 end); /* -ENOSPC when the store has no room for a write ending at end */

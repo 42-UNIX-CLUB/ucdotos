@@ -474,7 +474,81 @@ instead of 215 (13.4 MiB).
 What is left: every program reserves a 1 MiB stack (the deepest use measured in the test
 suites is 54 KiB, in `sh`); every font a program uses is read whole into its memory; the
 kernel keeps the initrd (7.6 MiB then, 9.8 MiB on `35050ca`; 5.5 MiB of it fonts), the
-framebuffer (3.6 MiB) and two 512 KiB buffers for each window's socket.
+framebuffer (3.6 MiB) and two socket buffers for each window, 512 KiB each then (since
+2026-12-01 they start at 4 KiB and grow as needed).
+
+**Socket buffers that grow (2026-12-01).** A unix socket connection's receive buffers used
+to be 512 KiB per side from `connect`; now they start at 4 KiB and double as bytes queue up,
+to the same limit. Kernel memory in Chromium, one run each: 18.6 MiB at boot against 21.6
+before, 21.6 against 26.6 with 6 terminals open, and 21.6 against 26.6 back at one
+terminal (it never shrinks). The tab's PSS after a collection 337.4 / 350.4 / 356.5 MiB
+against 345.2 / 357.9 / 363.7, to be read as not worse: the untouched part of a large buffer
+never cost RAM, so this saves kernel size (which never shrinks, and which the engine counts
+toward its collections), not resident memory. Speed, 16 rounds under Node and in Chromium:
+no socket row differs from before. `kernel.wasm` 149,783 to 150,004 bytes.
+
+**Memories of exited processes (2026-12-01).** Until this date the copy shim of an exited
+process stayed in the kernel's function table until a later process took its slot, and
+through it the dead process's memory stayed reachable. The host now empties those entries
+at exit (ARCHITECTURE.md section 2). Chromium, two runs each, no forced collection, a
+workload of 5 terminals opened and closed, 200 `/bin/true`, `vi` on a 2.6 MB file, then
+60 s idle; 220 memories were dropped in each run:
+
+| | collected | still alive at the end | dead MiB-seconds |
+|---|---|---|---|
+| before, run 1 | 209 | 11 (20.3 MiB) | 3,415 |
+| before, run 2 | 209 | 11 (26.8 MiB) | 2,224 |
+| after, run 1 | 220 | 0 | 724 |
+| after, run 2 | 220 | 0 | 1,690 |
+
+The 11 were the slots free and not yet reused (the peak was 19 live processes). The clear
+costs about 0.3 us per exit (three `table.set` calls, measured under Node; not timed in a
+browser). The worker prototype (`boot/worker-proto/ext.mjs`) has the same pattern and is
+not changed.
+
+**Growing files in kernel memory (2026-12-01).** Before this date a regular file that grew
+always moved to a block twice as large and freed the old one; the freed blocks were always
+smaller than the next request, so they were never reused, and a file cost about three times
+its size in kernel memory, which never shrinks. Now a file grows in place when it can
+(ARCHITECTURE.md section 6). Kernel memory under Node (MemTotal minus MemFree of
+`/proc/meminfo`, kB; 17,600 at boot on both):
+
+| | before | after |
+|---|---|---|
+| one 20.9 MB file (`seq 1 3000000`) | 83,520 | 39,104 |
+| two files grown in turn (700 appends of `seq 1 1000` each) | 31,232 | 23,936 |
+| 500 files of 6,000 bytes, written in two writes each | 21,696 | 20,672 |
+| the 20.9 MB file written, removed and written again | 83,520 | 39,104 |
+
+In Chromium, one run each: the kernel at 43.6 MiB with the one file, 85.9 MiB before
+(21.6 at boot), and 35.9 MiB against 42.9 with two 4.4 MB files grown in turn; the tab's PSS after a collection 369.9 MiB with the file and 348.2 after
+`rm`, against 373.7 and 376.7 before. Time under Node, three 20.9 MB files per boot, 15
+alternating rounds, best and median: 900 / 1,122 ms against 874 / 1,095 (and 872 / 1,033
+for the same main again): no difference by the rule. In Chromium, 16 rounds (load 1.7 to
+4.2), best and median: a new 32 MiB file in 4 KiB writes 4.20 / 4.30 ms against 6.50 / 6.80
+(the same main again 6.50 / 6.70), 35% faster since nothing is copied any more; 64-byte
+appends 183 / 206 ns against 188 / 199 (control 0.992 and 1.023): no difference. Nothing
+measured slower. `kernel.wasm`
+149,783 to 150,335 bytes. A single call can still grow kernel memory by up to 2 GiB
+(STATUS.md, known problems).
+
+**vi's lines (2026-12-01).** vi kept every line as two `malloc` blocks (a 16-byte header,
+and the text with 16 spare bytes), so a 7-byte line cost about 64 bytes. A line read from a
+file now keeps its text in the same block as the header, with no spare room; the text moves
+to a block of its own the first time the line grows, and the copy of a line made for an
+edit, while undo still shares it, gets a separate block with room, as before. 16 rounds,
+ratios of best and median against before:
+
+| | before | after |
+|---|---|---|
+| vi's memory after loading a 2.6 MB file of 400,000 lines | 31.9 MiB (peak 510 pages) | 19.7 MiB (315 pages) |
+| loading that file, Node / Chromium | 23.8 / 26.4 ms | 0.668 / 0.681, 0.660 / 0.649 |
+| a character appended to each of 100,000 lines, Node / Chromium | 18.6 / 21.6 ms | 0.898 / 0.882, 0.868 / 0.866 (peak 230 to 181 pages) |
+| one line grown 400 times by 64 bytes | | no difference (peak 334 to 333 pages) |
+| a 2,000-line file loaded | | no difference (23 to 22 pages) |
+
+No row is worse. The files `vi` saves are byte for byte the same before and after
+(`bin/vi/tests/sessions.mjs`, 3 of 3 on both). `bin/vi` 94,481 to 94,699 bytes.
 
 ## 12. Sound (2026-11-26)
 

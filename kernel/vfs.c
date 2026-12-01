@@ -763,6 +763,13 @@ static long reg_read(struct file *f, u32 ubuf, u32 len) {
 }
 static int reg_reserve(struct inode *i, u32 need) {
   if (i->owned && need <= i->cap) return 0;
+  /* First try to grow the block where it is: no copy, and no hole left behind that the next,
+   * larger request could never use. With no copy to pay off, the room kept ahead is small: a
+   * quarter of the size, at most 64 KiB. */
+  if (i->owned && i->data) {
+    u64 c = (u64)need + (need / 4 > 65536 ? 65536 : need / 4);
+    if (c <= 0x7fffffff && kextend(i->data, c)) { i->cap = c; return 0; }
+  }
   u64 cap = i->cap < 256 ? 256 : i->cap;
   while (cap < need) cap *= 2;
   if (cap > 0x7fffffff) cap = need; /* kmalloc refuses more than 2 GiB anyway */
@@ -809,6 +816,118 @@ int reg_truncate(struct inode *i, u32 size) {
   if (i->sflags) store_dirty(i, size < old ? size : old, size > old ? size : old);
   else vfs_changed(i);
   return 0;
+}
+
+/* Host-only settings backup. Keep the v1 slot order in sync with boot/settings.mjs.
+ * Walk the real directory entries so links cannot redirect a backup outside .config. */
+#define SETTINGS_LIMIT (64u * 1024)
+static const struct { const char *dir, *name; } settings_files[] = {
+  {"ucos", "theme"}, {"wm", "wm.uconf"}, {"bar", "bar.uconf"},
+  {"launcher", "launcher.uconf"}, {"term", "term.uconf"}, {"fetch", "fetch.uconf"},
+};
+#define SETTINGS_COUNT (sizeof settings_files / sizeof settings_files[0])
+static u32 settings_info[3];
+/* The buffers of one restore: lent to the host by settings_write_buffer, cleared and given
+ * back by settings_write. Not static arrays: those cost 384 KiB of kernel memory for good. */
+static u8 *settings_input[SETTINGS_COUNT];
+
+static struct inode *settings_child(struct inode *parent, const char *name) {
+  struct dentry *entry = d_lookup(parent, name, strlen(name));
+  return entry ? entry->ino : NULL;
+}
+
+static int settings_dir(u32 slot, struct inode **out) {
+  const char *dirs[] = {"home", "user", ".config", settings_files[slot].dir};
+  struct inode *dir = vfs_root;
+  for (u32 n = 0; n < sizeof dirs / sizeof dirs[0]; n++) {
+    dir = settings_child(dir, dirs[n]);
+    if (!dir) return -ENOENT;
+    if (!S_ISDIR(dir->mode) || dir->kind) return -EINVAL;
+  }
+  if (dir->uid != 1000) return -EACCES;
+  *out = dir;
+  return 0;
+}
+
+static int settings_regular(struct inode *i) {
+  return S_ISREG(i->mode) && !i->kind && i->uid == 1000 && i->nlink == 1 &&
+         !(i->mode & (S_ISUID | S_ISGID)) && !(i->sflags & S_NEVER_BIT);
+}
+
+EXPORT(settings_read) int settings_read(u32 slot) {
+  if (slot >= SETTINGS_COUNT) return -EINVAL;
+  struct inode *dir;
+  int err = settings_dir(slot, &dir);
+  if (err) return err;
+  struct inode *i = settings_child(dir, settings_files[slot].name);
+  if (!i) return -ENOENT;
+  if (!settings_regular(i)) return -EINVAL;
+  if (i->size > SETTINGS_LIMIT) return -EFBIG;
+  settings_info[0] = i->size;
+  settings_info[1] = (u32)(usize)i->data;
+  settings_info[2] = (i->sflags & S_LAZY_BIT) ? i->sid : 0;
+  return 0;
+}
+EXPORT(settings_read_info) u32 *settings_read_info(void) { return settings_info; }
+EXPORT(settings_write_buffer) u8 *settings_write_buffer(u32 slot) {
+  if (slot >= SETTINGS_COUNT) return NULL;
+  if (!settings_input[slot]) settings_input[slot] = kzalloc(SETTINGS_LIMIT);
+  return settings_input[slot]; /* NULL: no memory */
+}
+EXPORT(settings_write) int settings_write(u32 mask, u32 s0, u32 s1, u32 s2, u32 s3, u32 s4, u32 s5) {
+  const u32 sizes[] = {s0, s1, s2, s3, s4, s5};
+  struct inode *dirs[SETTINGS_COUNT] = {0}, *files[SETTINGS_COUNT] = {0};
+  struct dentry *added[SETTINGS_COUNT] = {0};
+  u8 *buffers[SETTINGS_COUNT] = {0};
+  int err = 0;
+  if (!mask || mask >> SETTINGS_COUNT) { err = -EINVAL; goto finish; }
+  for (u32 n = 0; n < SETTINGS_COUNT; n++) {
+    if (!(mask & (1u << n))) continue;
+    if (sizes[n] > SETTINGS_LIMIT) { err = -EFBIG; goto finish; }
+    if (sizes[n] && !settings_input[n]) { err = -EINVAL; goto finish; } /* nothing was handed over */
+    if ((err = settings_dir(n, &dirs[n]))) goto finish;
+    const char *name = settings_files[n].name;
+    struct inode *i = settings_child(dirs[n], name);
+    if (i && !settings_regular(i)) { err = -EINVAL; goto finish; }
+    if ((err = store_room(i, sizes[n]))) goto finish;
+    if (!(buffers[n] = kmalloc(sizes[n] ? sizes[n] : 1))) { err = -ENOMEM; goto finish; }
+    memcpy(buffers[n], settings_input[n], sizes[n]);
+    if (!i) {
+      if (!(i = inode_alloc(S_IFREG | 0600))) { err = -ENOMEM; goto finish; }
+      i->uid = dirs[n]->uid; i->gid = dirs[n]->gid;
+      if (!(added[n] = d_add(dirs[n], name, strlen(name), i))) {
+        inode_free(i); err = -ENOMEM; goto finish;
+      }
+      i->nlink = 1;
+    }
+    files[n] = i;
+  }
+  /* Validation and allocation are complete. No guest code runs during these writes. */
+  for (u32 n = 0; n < SETTINGS_COUNT; n++) {
+    struct inode *i = files[n];
+    if (!i) continue;
+    if (added[n]) {
+      dir_changed(dirs[n]);
+      store_ns(1, dirs[n], added[n]->name, added[n]->nlen, i);
+    }
+    if (i->owned) kfree(i->data);
+    i->data = buffers[n]; buffers[n] = NULL;
+    i->size = i->cap = sizes[n]; i->owned = 1;
+    i->mtime = i->ctime = vfs_now();
+    store_replaced_data(i);
+    store_dirty(i, 0, i->size);
+  }
+finish:
+  for (u32 n = 0; n < SETTINGS_COUNT; n++) {
+    if (buffers[n]) kfree(buffers[n]);
+    if (err && added[n]) { d_remove(added[n]); inode_free(files[n]); }
+    if (settings_input[n]) { /* the settings may hold what the user wants kept to themselves */
+      memset(settings_input[n], 0, SETTINGS_LIMIT);
+      kfree(settings_input[n]);
+      settings_input[n] = NULL;
+    }
+  }
+  return err;
 }
 
 /* ---- directory listings: the cursor remembers where it was, unless an entry went away ---- */

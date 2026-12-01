@@ -29,9 +29,14 @@ YIELD_EVERY ?= 65536
 all: $(P)/run/initrd.tar $(P)/run-a/initrd.tar $(P)/run-b/initrd.tar $(P)/dist/index.html
 
 # ---- whole-system variants, by re-running the default Makefile ----
+# Programs that use fork() go through the stack transform (tools/wasmfork.c), which refuses
+# the atomic instructions a shared-memory build starts with: approach A is built without them.
+ALLPROGS := $(patsubst bin/%.c,%,$(wildcard bin/*.c)) $(patsubst bin/%/,%,$(filter %/,$(wildcard bin/*/)))
+PROGS    ?= $(ALLPROGS)
+FORKED   := $(patsubst bin/%/USE_FORK,%,$(wildcard bin/*/USE_FORK))
 $(P)/shm/initrd.tar: FORCE
 	@echo "  PROTO shared-memory build (A)"
-	@$(MAKE) --no-print-directory B=$(P)/shm CC="$(SHMCC)" ULDFLAGS="$(SHMLD)" $@
+	@$(MAKE) --no-print-directory B=$(P)/shm CC="$(SHMCC)" ULDFLAGS="$(SHMLD)" PROGS="$(filter-out $(FORKED),$(PROGS))" $@
 $(P)/mark.o: tools/worker-proto/mark.c
 	@mkdir -p $(P)
 	@$(WASMCC) $(UCFLAGS) -c -o $@ $<

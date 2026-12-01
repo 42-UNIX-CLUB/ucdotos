@@ -105,7 +105,7 @@ The suites that must stay green (counts as of 2026-12-01):
 
 | Suite | Command (add `--build=...`) | Result |
 |---|---|---|
-| Kernel | `node tools/run.mjs --init=/bin/ktest` | 348 checks, 0 failed; with `--args=users --admin` 62 checks, 0 failed |
+| Kernel | `node tools/run.mjs --init=/bin/ktest` | 354 checks, 0 failed; with `--args=users --admin` 62 checks, 0 failed |
 | C library | `node tools/run.mjs --init=/bin/libctest` | 335 checks, 0 failed |
 | Shell and tools | `node tools/run.mjs --init=/bin/sh --input='sh /usr/share/tests/sh-tests.sh\nexit\n'` | 250 passed |
 | Sound | `node tools/tests/audio.mjs` | 37 checks, 0 failed |
@@ -124,7 +124,7 @@ Component suites (terminal, window manager, editor, htop, fetch, Doom) are liste
 |---|---|---|
 | `abi/abi.h` | syscall numbers, errno, structs shared by kernel and programs | 230 |
 | `kernel/` | the kernel: `syscall.c proc.c fork.c signal.c vfs.c fs_sys.c procfs.c store.c pipe.c tty.c sock.c fb.c dev.c klib.c main.c audio.c remote.c`, and the network stack `net.h timer.c netif.c ip.c udp.c tcp.c inet.c hostnet.c` | 7,530 |
-| `boot/` | `host.mjs` (the machine), `audio.mjs` + `audio-worklet.js` (sound), `hostnet.mjs` (the router's way out), `page.mjs` + `index.html` (the page), `keys.mjs` (key codes), `store.mjs` (persistence) | 1,810 |
+| `boot/` | `host.mjs` (the machine), `audio.mjs` + `audio-worklet.js` (sound), `hostnet.mjs` (the router's way out), `page.mjs` + `index.html` (the page), `keys.mjs` (key codes), `store.mjs` (persistence), `settings.mjs` (backup and restore) | 2,330 |
 | `lib/` | `string.c`, `fmt.c` (vsnprintf): shared by kernel and libc; `mem.s` (kernel) and `umem.s` (libc): memcpy, memmove, memset | 530 |
 | `libc/` | our C library: `include/`, `src/`, `crt/crt0.c` | 5,440 |
 | `libgfx/` | `ttf.c` TrueType rasterizer, `gfx.c` 2D drawing | 1,830 |
@@ -167,6 +167,7 @@ Component suites (terminal, window manager, editor, htop, fetch, Doom) are liste
 | `docs/NETWORKING.md` | you touch the network: what the router reaches, what a full connection still needs |
 | `docs/PERFORMANCE.md` | you measure or quote speed |
 | `docs/WORKER-PROCESSES.md` | you work on running processes off the main thread (study and prototypes; no design chosen) |
+| `docs/MEMORY-RESEARCH.md` | you work on memory: what browsers can give back, the prototypes and their figures, the open choices (study) |
 | `docs/BRAND.md` | you write any user-visible text or touch the look: palettes, fonts, voice, logo rules |
 | `docs/CC.md` | you work on the C compiler and linker inside UC.OS (`bin/cc/`, `bin/ld/`) |
 | `docs/VFS-NOTES.md` | you touch the file system: links, modes, owners, times, locks, `/proc` |

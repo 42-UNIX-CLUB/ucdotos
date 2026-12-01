@@ -133,7 +133,7 @@ first nine and fails if any check fails. Counts as of 2026-11-27.
 
 | Suite | Command | Passes at |
 |---|---|---|
-| kernel | `node tools/run.mjs --build=B --init=/bin/ktest` | `ktest: 348 checks, 0 failed` |
+| kernel | `node tools/run.mjs --build=B --init=/bin/ktest` | `ktest: 354 checks, 0 failed` |
 | kernel, in a session entitled to administration | `node tools/run.mjs --build=B --init=/bin/ktest --args=users --admin` | `ktest: 61 checks, 0 failed` |
 | C library | `node tools/run.mjs --build=B --init=/bin/libctest` | `libctest: 335 checks, 0 failed` |
 | shell and tools | `node tools/run.mjs --build=B --init=/bin/sh --input='sh /usr/share/tests/sh-tests.sh\nexit\n'` | `sh-tests: 250 checks, 250 passed, 0 failed` |
@@ -175,6 +175,7 @@ Component suites:
 | the same in Chromium | `tools/tests/browser-flood.mjs` | `browser.mjs` (needs `make dist`) | `browser-flood: 7 passed, 0 failed`; frames keep coming during `yes` and `yes \| cat` |
 | tabs and storage in Chromium | `tools/tests/browser-tabs.mjs`, `browser-storage.mjs` | `browser.mjs` (needs `make dist`) | 14 and 5 checks |
 | the sign-in stop in Chromium | `tools/tests/browser-signin.mjs` | `node tools/browser.mjs --build=B --query='scale=1&nostore' --script=tools/tests/browser-signin.mjs`; needs `make dist`, and nothing running (the test answers `/api/me` and `/auth/login` itself) | `browser-signin: 16 passed, 0 failed` |
+| backup and restore in Chromium | `tools/tests/browser-backup.mjs` | `make B=build dist && node tools/browser.mjs --build=build --script=tools/tests/browser-backup.mjs`; not with `?reset` (the page reloads itself after a restore, and `?reset` would empty the store again) | `browser-backup: 20 checks, 0 failed` |
 | image loader | `tools/tests/vfs-tar.mjs` | `node tools/tests/vfs-tar.mjs --build=B` | 11 checks: links, modes, owners, times from the tar |
 | persistence | `tools/tests/persist.mjs`, `persist-crash.mjs`, `integ-store.mjs`, `browser-persist.mjs` | `node tools/tests/NAME.mjs --build=B` (Node, a store file per run); `browser-persist.mjs` with `browser.mjs` (needs `make dist`) | 11, 10 and 7 checks (2026-11-26); the Chromium one not run with the current tree |
 | file system speed and scaling | `bin/fsbench.c` | `--init=/bin/fsbench` | see PERSISTENCE.md section 7 |
@@ -199,6 +200,7 @@ Component suites:
 | full index inside the OS | `libpkg/tests/os-bigindex.sh` | optional: `sh libpkg/tests/os-bigindex.sh PACKAGES_FILE [BUILD] [PKG...]` with a plain `Packages` or a `Packages.xz`; runs `apt update` on it inside UC.OS and samples apt's memory with `ps` | about 35 MB peak for Debian 13 `main` amd64 (68,829 stanzas), 2026-11-26 on the previous `main`; not run for riscv64 |
 | real Debian packages installed in the OS | `libpkg/tests/os-real.sh` | optional: `sh libpkg/tests/os-real.sh BUILD DEBIAN_DEB... -- UBUNTU_DEB...` (the .deb files are not in the repository): `apt update`, `apt install -y hello`, `dpkg -l/-L/-V`, remove, purge, autoremove, the name-length limit, inside UC.OS | passes with Debian hello and its three dependencies (amd64, 2026-11-26, previous `main`); the script was not updated for riscv64 |
 | vi, htop, fetch | native builds driven through a pty from Python | scripts were kept in a scratch directory and are NOT in the repo | vi 129, htop 72, fetch 64 |
+| vi editing sessions | `bin/vi/tests/sessions.mjs` | `shot.mjs`: three typed sessions (3,000 lines with substitute, append, insert, delete, join, put, change, undo, redo and `:g`; 200,000 lines changed, undone, redone, deleted and undone; a new file with yank, put, repeat and join), checked by the saved files' checksums | 3 checks |
 | C compiler and linker | `bin/cc/tests/` | `sh bin/cc/tests/build.sh B` once, then `sh bin/cc/tests/run.sh B` | 37: 19 programs compared with clang, 3 mixed links, 15 diagnostics (2026-11-26) |
 | cc random expressions | `bin/cc/tests/fuzz.py`, `fuzz.sh` | `sh bin/cc/tests/fuzz.sh B SEED COUNT` (keep runs under a minute) | 6,750 expressions, 0 differences |
 | programs built by cc, in the OS | `bin/cc/tests/os.sh`, `buildall.sh` | `sh bin/cc/tests/os.sh B "prog ..."` | see STATUS.md |

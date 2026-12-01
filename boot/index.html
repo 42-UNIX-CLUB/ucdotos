@@ -23,12 +23,93 @@
   #busy button, #signin button { font: inherit; color: #282828; background: #fabd2f; border: 0; border-radius: 3px; padding: 4px 14px; cursor: pointer; }
   #busy button:focus-visible, #signin button:focus-visible { outline: 2px solid #fe8019; outline-offset: 2px; }
   #signin button + button { margin-left: 10px; color: #ebdbb2; background: none; box-shadow: inset 0 0 0 1px #928374; }
+  @font-face { font-family: "UC.OS Fira Code"; src: url("./backup-fira-code.ttf") format("truetype"); font-display: swap; }
+  /* The browser window follows the deck theme in rootfs/usr/share/themes/deck.uconf. */
+  #settings-backup {
+    --backup-bg: #282828;
+    --backup-fg: #ebdbb2;
+    --backup-panel: #3c3836;
+    --backup-surface: #504945;
+    --backup-border: #665c54;
+    --backup-focus: #fe8019;
+    --backup-float: #fabd2f;
+    color: var(--backup-fg);
+    font: 14px/1.5 "UC.OS Fira Code", "Fira Code", ui-monospace, monospace;
+  }
+  #settings-backup {
+    box-sizing: border-box; width: min(100% - 24px, 36rem);
+    max-height: calc(100% - 24px); padding: 0;
+    color-scheme: dark; background: var(--backup-bg);
+    border: 2px solid var(--backup-focus); border-radius: 8px;
+  }
+  #settings-backup::backdrop { background: rgb(29 32 33 / 68%); }
+  #settings-backup header {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 10px 14px; background: var(--backup-panel);
+  }
+  #settings-backup h1, #settings-backup p { margin: 0; }
+  #settings-backup h1 { font-size: 15px; font-weight: normal; }
+  #settings-backup form { margin: 0; }
+  #settings-backup .backup-content { display: grid; gap: 16px; padding: 16px; }
+  #settings-backup label { display: grid; gap: 6px; min-width: 0; }
+  #settings-backup .backup-restore {
+    display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--backup-border);
+  }
+  #settings-backup button, #settings-backup input, #settings-backup input::file-selector-button {
+    box-sizing: border-box; font: inherit; color: inherit;
+    border: 1px solid var(--backup-border); border-radius: 5px;
+  }
+  #settings-backup button, #settings-backup input::file-selector-button {
+    background: var(--backup-panel); padding: 6px 10px; cursor: pointer;
+  }
+  #settings-backup button:hover:not(:disabled), #settings-backup input::file-selector-button:hover {
+    background: var(--backup-surface);
+  }
+  #settings-backup button[value=system] {
+    color: var(--backup-bg); background: var(--backup-float); border-color: var(--backup-float);
+  }
+  #settings-backup button[value=system]:hover:not(:disabled) {
+    background: var(--backup-focus); border-color: var(--backup-focus);
+  }
+  #settings-backup button:disabled, #settings-backup input:disabled { opacity: .6; cursor: default; }
+  #settings-backup input { min-width: 0; width: 100%; background: #1d2021; }
+  #settings-backup input[type=password] { padding: 7px 10px; }
+  #settings-backup input[type=file] { padding: 4px; }
+  #settings-backup input::file-selector-button { margin-right: 8px; }
+  #settings-backup .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  #settings-backup output { color: var(--backup-float); overflow-wrap: anywhere; }
+  #settings-backup output:empty { display: none; }
+  #settings-backup :focus-visible {
+    outline: 2px solid var(--backup-focus); outline-offset: 2px;
+  }
 </style>
 </head>
 <body>
 <canvas id="screen" tabindex="0"></canvas>
 <pre id="log"></pre>
 <div id="note" class="hidden"></div>
+<dialog id="settings-backup" aria-labelledby="settings-backup-title">
+  <form>
+    <header>
+      <h1 id="settings-backup-title">Backup &amp; restore</h1>
+      <button type="button" name="close">Close</button>
+    </header>
+    <div class="backup-content">
+      <label>Password <input name="password" type="password" autocomplete="off" required maxlength="256" autofocus></label>
+      <div class="actions">
+        <button type="submit" value="system">Export system</button>
+        <button type="submit" value="export">Export settings</button>
+      </div>
+      <div class="backup-restore">
+        <label>Backup file to restore <input name="backup" type="file" accept=".ucosbak"></label>
+        <div class="actions">
+          <button type="submit" value="import">Restore backup</button>
+        </div>
+      </div>
+      <output role="status"></output>
+    </div>
+  </form>
+</dialog>
 <script type="module" src="./page.mjs"></script>
 </body>
 </html>

@@ -42,6 +42,108 @@ function blobOf(entries) {
   return out;
 }
 
+// A system backup contains the values and keys normally written by the kernel.
+// Check the record boundaries and directory graph before replacing persisted data.
+// A record key or a name (at most 260 bytes) as a string, to look it up in a Set or a Map.
+const keyOf = (b) => String.fromCharCode(...b);
+function backupRecords(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const records = [], seen = new Set(), anchors = [], names = new Map();
+  const invalid = () => { throw new Error('Invalid system backup records.'); };
+  const id = (data, offset) => {
+    const n = u32be(data, offset);
+    if (n > 4_000_000) invalid();
+    return n;
+  };
+  const name = (data, offset) => {
+    const part = data.subarray(offset);
+    if (!part.length || part.length > 255 || part.includes(0) || part.includes(47)) invalid();
+    if (part[0] === 46 && (part.length === 1 || (part.length === 2 && part[1] === 46))) invalid();
+    return keyOf(part);
+  };
+  let format = false;
+  for (let off = 0; off < bytes.length;) {
+    if (bytes.length - off < 7 || bytes[off] !== OP_PUT) invalid();
+    const keyLength = view.getUint16(off + 1, true);
+    const valueOffset = off + 3 + keyLength;
+    if (!keyLength || keyLength > 260 || valueOffset + 4 > bytes.length) invalid();
+    const valueLength = view.getUint32(valueOffset, true);
+    const end = valueOffset + 4 + valueLength;
+    if (end > bytes.length) invalid();
+    const key = bytes.subarray(off + 3, valueOffset);
+    const val = bytes.subarray(valueOffset + 4, end);
+    const raw = keyOf(key);
+    if (seen.has(raw)) invalid();
+    seen.add(raw);
+    const type = String.fromCharCode(key[0]);
+    if (type === 'I') {
+      if (keyLength !== 1 || valueLength !== 8 || val[0] !== 85 || val[1] !== 67 ||
+          val[2] !== 79 || val[3] !== 83 || view.getUint32(valueOffset + 8, true) !== SCHEMA) invalid();
+      format = true;
+    } else if (type === 'O') {
+      if (keyLength !== 1 || valueLength !== 1 || val[0] !== 1) invalid();
+    } else {
+      if (keyLength < 5) invalid();
+      const sid = id(key, 1);
+      if (!sid) invalid();
+      switch (type) {
+        case 'A': {
+          if (keyLength !== 5 || valueLength < 5) invalid();
+          const parent = id(val, 0);
+          if (!parent || parent >= sid) invalid();
+          anchors.push([parent, name(val, 4), sid]);
+          break;
+        }
+        case 'D': {
+          if (valueLength !== 4) invalid();
+          const child = id(val, 0);
+          if (child === 1) invalid();
+          names.set(sid + '/' + name(key, 5), [sid, child]);
+          break;
+        }
+        case 'M': {
+          if (keyLength !== 5 || valueLength < 44 || val[0] !== SCHEMA ||
+              (val[1] !== 2 && val[1] !== 6 && val[1] !== 10)) invalid();
+          if (val[1] === 10 ? valueLength > 44 + 4095 : valueLength !== 44) invalid();
+          break;
+        }
+        case 'B':
+          if (keyLength !== 9 || sid === 1 || !valueLength || valueLength > BLK ||
+              u32be(key, 5) >= 65536) invalid();
+          break;
+        default: invalid();
+      }
+    }
+    records.push({ key, val });
+    off = end;
+  }
+  if (!format) invalid();
+  for (const [parent, entry, child] of anchors) {
+    const key = parent + '/' + entry;
+    if (!names.has(key)) names.set(key, [parent, child]);
+  }
+  // Each persisted directory edge counts toward its child's indegree. A finite,
+  // acyclic namespace can be walked from its roots without revisiting a parent.
+  const children = new Map(), incoming = new Map();
+  for (const [parent, child] of names.values()) {
+    if (!child) continue;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(child);
+    incoming.set(child, (incoming.get(child) || 0) + 1);
+    if (!incoming.has(parent)) incoming.set(parent, 0);
+  }
+  const queue = [...incoming].filter(([, count]) => !count).map(([sid]) => sid);
+  for (let i = 0; i < queue.length; i++) {
+    for (const child of children.get(queue[i]) || []) {
+      const remaining = incoming.get(child) - 1;
+      incoming.set(child, remaining);
+      if (!remaining) queue.push(child);
+    }
+  }
+  if (queue.length !== incoming.size) invalid();
+  return records;
+}
+
 // ---- browser backend: IndexedDB ----
 class IdbBackend {
   async open(name) {
@@ -57,6 +159,46 @@ class IdbBackend {
     const tx = this.db.transaction('meta', 'readonly'), st = tx.objectStore('meta');
     const [keys, vals] = await Promise.all([this.req(st.getAllKeys()), this.req(st.getAll())]);
     return keys.map((k, i) => [new Uint8Array(k), new Uint8Array(vals[i])]);
+  }
+  snapshot(limit) {
+    const tx = this.db.transaction(['meta', 'blocks'], 'readonly');
+    const entries = [];
+    let length = 0;
+    let tooLarge = false;
+    for (const name of ['meta', 'blocks']) {
+      const cursor = tx.objectStore(name).openCursor();
+      cursor.onsuccess = () => {
+        const row = cursor.result;
+        if (!row) return;
+        length += 7 + row.key.byteLength + row.value.byteLength;
+        if (length > limit) { tooLarge = true; tx.abort(); return; }
+        entries.push([new Uint8Array(row.key), new Uint8Array(row.value)]);
+        row.continue();
+      };
+    }
+    return new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve(blobOf(entries));
+      tx.onabort = () => reject(tooLarge ? new Error('The saved system exceeds the backup size limit.') : tx.error);
+    });
+  }
+  replace(entries) {
+    return new Promise((resolve, reject) => {
+      const tx = this.db.transaction(['meta', 'blocks'], 'readwrite', { durability: 'strict' });
+      const meta = tx.objectStore('meta'), blocks = tx.objectStore('blocks');
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error || new Error('The browser could not restore the system.'));
+      try {
+        meta.clear();
+        blocks.clear();
+        for (const { key, val } of entries) {
+          const objectStore = key[0] === 66 ? blocks : meta;
+          objectStore.put(val.slice().buffer, key.slice().buffer);
+        }
+      } catch (error) {
+        tx.abort();
+        reject(error);
+      }
+    });
   }
   commit(batch, strict) {
     const tx = this.db.transaction(['meta', 'blocks'], 'readwrite', { durability: strict ? 'strict' : 'relaxed' });
@@ -244,7 +386,7 @@ export async function openStore(o) {
   const migrate = !!info && !owners;
   entries = entries.filter(([k]) => !(k.length === 1 && (k[0] === 73 || k[0] === 79)));
   const blob = blobOf(entries);
-  let k = null, mem = null, busy = false, timer = 0, urgent = false, stopped = false;
+  let k = null, mem = null, busy = false, timer = 0, urgent = false, stopped = false, replacing = false;
   const stats = { batches: 0, bytes: 0, ms: 0, fetches: 0, fetchMs: 0 };
   // The kernel learns the browser's figures (statfs, /proc/ucos-store, the 80% and 95%
   // warnings) from these pushes: after every drain, at boot, and every 5 minutes while the
@@ -271,10 +413,10 @@ export async function openStore(o) {
   let fullLogged = false;
   async function drain() {
     timer = 0;
-    if (busy || stopped || !k) return;
+    if (busy || stopped || replacing || !k) return;
     busy = true;
     try {
-      while (k.store_pending()) {
+      while (!replacing && k.store_pending()) {
         const strict = urgent; urgent = false;
         const len = k.store_drain(0), ptr = k.store_batch();
         const batch = mem().slice(ptr, ptr + len), seq = new DataView(batch.buffer).getUint32(4, true);
@@ -298,9 +440,20 @@ export async function openStore(o) {
   }
   function schedule(now) {
     if (now) urgent = true;
-    if (busy) return;
+    if (busy || stopped || replacing) return;
     if (now) { clearTimeout(timer); timer = 0; Promise.resolve().then(drain); }
     else if (!timer) timer = setTimeout(drain, DELAY_MS);
+  }
+  async function savePending() {
+    const target = k.store_change();
+    schedule(true);
+    for (let attempt = 0; attempt < 400; attempt++) {
+      const saved = k.store_saved(target);
+      if (saved > 0) return;
+      if (saved < 0 || stopped) break;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    throw new Error('Browser storage could not confirm the save. Keep this tab open and check available storage.');
   }
   return {
     blob, stats, records: entries.length,
@@ -316,7 +469,7 @@ export async function openStore(o) {
           stats.fetches++; stats.fetchMs += performance.now() - t0;
         }, (e) => { log(`[store] reading inode ${sid}: ${e && e.message}\n`); k.store_filled(sid, 0); });
       },
-      store_wipe: () => { stopped = true; clearTimeout(timer); be.wipe().catch((e) => log(`[store] wipe: ${e && e.message}\n`)); },
+      store_wipe: () => { if (replacing || stopped) return; stopped = true; clearTimeout(timer); be.wipe().catch((e) => log(`[store] wipe: ${e && e.message}\n`)); },
     },
     // before kmain: hand the stored records to the kernel
     preboot(kernel, put, flags) {
@@ -330,6 +483,26 @@ export async function openStore(o) {
       if (typeof document !== 'undefined') { const t = setInterval(() => { if (!document.hidden && !stopped) usage(); }, 300000); if (t.unref) t.unref(); }
     },
     flush() { schedule(true); return new Promise((res) => { const t = () => (busy || (k && k.store_pending() && !stopped) ? setTimeout(t, 5) : res()); t(); }); },
+    readFile: (sid, size) => be.fetch(sid, size),
+    saveSettings: savePending,
+    async snapshot(limit) {
+      await savePending();
+      return be.snapshot(limit);
+    },
+    async restore(snapshot) {
+      const entries = backupRecords(snapshot);
+      replacing = true;
+      clearTimeout(timer);
+      timer = 0;
+      try {
+        while (busy) await new Promise(resolve => setTimeout(resolve, 5));
+        await be.replace(entries);
+        stopped = true;
+      } finally {
+        replacing = false;
+        if (!stopped) schedule(true);
+      }
+    },
     wipe: () => be.wipe(),
   };
 }

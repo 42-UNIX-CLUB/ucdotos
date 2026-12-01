@@ -28,8 +28,29 @@ Open http://localhost:8000 in Chrome or Edge 137+, Firefox 153+ or Safari 27+.
 | Alt+j / Alt+k | focus next / previous window |
 | Alt+1..4 | switch workspace |
 | Alt+t | switch theme |
+| Ctrl+Alt+B | open Backup & restore |
 | Ctrl+= / Ctrl+- / Ctrl+0 | bigger / smaller / normal text in the focused terminal |
 | Alt+Shift+q | close window |
+
+## Backup and restore
+
+Press **Ctrl+Alt+B** to open **Backup & restore**.
+Enter a password of at least 12 characters and choose **Export system**.
+The downloaded `ucos-system.ucosbak` holds the entire saved filesystem,
+including home files, installed programs, settings, and custom themes.
+Temporary files, running processes, and web sign-in sessions are outside
+the saved filesystem. A system backup supports up to 256 MiB of stored records
+and requires the same UC.OS build when restored.
+
+To restore, select the backup file, enter its password and choose
+**Restore backup**. Confirm that you want to replace the saved system in
+this browser profile. UC.OS restarts after the restore finishes.
+
+**Export settings** makes a smaller archive with the selected theme name
+and configuration for the window manager, bar, launcher, terminal and fetch.
+An existing settings archive still works with **Restore backup**.
+Backups work offline on HTTPS or localhost. System backup and restore
+require browser storage.
 
 ## Tests
 
