@@ -41,12 +41,20 @@ export default async (t) => {
   // a listener of our own records what the browser hands to the paste event.
   await t.eval(`(document.addEventListener('paste', (e) => { window.__pasted = e.clipboardData.getData('text/plain'); }), true)`);
   const read = async () => { await t.eval('window.__pasted = null'); await t.tap('KeyV', { ctrl: true, commands: ['paste'] }); await t.sleep(300); return t.eval('window.__pasted'); };
+  await t.eval(`(() => { const add = Selection.prototype.addRange; Selection.prototype.addRange = function (r) { window.__selected = r.toString(); return add.call(this, r); }; return true; })()`);
   await t.type('clear; echo copied-out-word\n');
   await t.sleep(800);
   await t.click(22 + 9 * 3, 62 + 9); // row 0, inside the word
   await t.click(22 + 9 * 3, 62 + 9);
   await t.sleep(200);
   await t.shot('bc03-word-selected');
+  // The selected word also goes to the page for the computer's primary selection: at the next
+  // input event the page selects it in a hidden element, and must leave nothing behind.
+  // (Headless Chromium has no primary selection to read; that part was measured by hand.)
+  await t.move(22 + 9 * 20, 62 + 9 * 5);
+  await t.sleep(200);
+  console.error(`[test] the page selected for the primary selection (want copied-out-word): ${await t.eval('window.__selected')}`);
+  console.error(`[test] left in the page after it (want {"selection":"","hidden":""}): ${await t.eval(`JSON.stringify({ selection: getSelection().toString(), hidden: document.querySelector('div[aria-hidden]').textContent })`)}`);
   await t.tap('KeyC', { ctrl: true, shift: true });
   await t.sleep(800);
   console.error(`[test] browser clipboard after Ctrl+Shift+C (want copied-out-word): ${await read()}`);
