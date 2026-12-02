@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>UC.OS web</title>
+<style>
+  :root { --bg: #282828; --panel: #3c3836; --fg: #ebdbb2; --dim: #928374; --orange: #fe8019; --yellow: #fabd2f; --green: #b8bb26; --aqua: #8ec07c; }
+  html { background: #1d2021; }
+  body { margin: 0; font-family: "Helvetica Neue", Arial, sans-serif; color: var(--fg); line-height: 1.5; }
+  header { background: linear-gradient(to bottom, #32302f, #282828); padding: 48px 24px 32px; text-align: center; border-bottom: 2px solid var(--orange); }
+  h1 { margin: 0; font-size: 40px; letter-spacing: 1px; }
+  h1 span { color: var(--orange); }
+  .tag { color: var(--dim); margin-top: 6px; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 24px 48px; }
+  .grid { display: flex; flex-wrap: wrap; gap: 16px; }
+  .card { flex: 1 1 240px; background: var(--bg); border: 1px solid var(--panel); border-radius: 10px; padding: 16px 18px; }
+  .card h2 { margin: 0 0 6px; font-size: 18px; color: var(--yellow); }
+  .card p { margin: 0 0 10px; color: var(--fg); font-size: 14px; }
+  a { color: var(--aqua); }
+  a.go { display: inline-block; background: var(--orange); color: #282828; text-decoration: none; padding: 4px 12px; border-radius: 6px; font-weight: bold; font-size: 14px; }
+  code { font-family: "Fira Code", monospace; background: var(--panel); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  h3 { color: var(--orange); margin: 32px 0 8px; font-size: 16px; text-transform: uppercase; letter-spacing: 2px; }
+  ul.keys { list-style: none; padding: 0; margin: 0; columns: 2; }
+  ul.keys li { padding: 3px 0; font-size: 14px; }
+  kbd { font-family: monospace; border: 1px solid var(--dim); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font-size: 12px; color: var(--yellow); }
+  footer { text-align: center; color: var(--dim); font-size: 13px; padding: 16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>UC<span>.</span>OS web</h1>
+  <div class="tag">A web browser written from scratch in C, running as WebAssembly inside UC.OS.</div>
+</header>
+<main>
+  <div class="grid">
+    <div class="card">
+      <h2>What it does</h2>
+      <p>Parses HTML the way the standard says, builds a CSS cascade, lays out blocks, lines, floats, tables and flexboxes, and paints with our own fonts.</p>
+      <a class="go" href="demo.html">See the demo</a>
+    </div>
+    <div class="card">
+      <h2>Scripts</h2>
+      <p>Page scripts run on our own JavaScript engine, with the DOM, events and timers.</p>
+      <a class="go" href="script.html">Try a script</a>
+    </div>
+    <div class="card">
+      <h2>Your files</h2>
+      <p>Open any HTML file in the address bar, or a folder to list it. Files you drop on the page land in <code>~/Downloads</code>.</p>
+      <a class="go" href="file:///home/user/">Browse home</a>
+    </div>
+  </div>
+
+  <h3>The web outside</h3>
+  <p>Type an address in the bar. Requests go through the UC.OS router. In a browser tab that works for sites that allow cross-origin reads, such as <a href="http://en.wikipedia.org/api/rest_v1/page/html/UNIX">Wikipedia's page about UNIX</a>.</p>
+
+  <h3>Keys</h3>
+  <ul class="keys">
+    <li><kbd>Ctrl</kbd> <kbd>L</kbd> address bar</li>
+    <li><kbd>Alt</kbd> <kbd>&larr;</kbd> back</li>
+    <li><kbd>Alt</kbd> <kbd>&rarr;</kbd> forward</li>
+    <li><kbd>F5</kbd> reload</li>
+    <li><kbd>Space</kbd> page down</li>
+    <li><kbd>Home</kbd> <kbd>End</kbd> top and bottom</li>
+  </ul>
+</main>
+<footer>42 UNIX Club &middot; Minimal. Deliberate. Open.</footer>
+</body>
+</html>

@@ -48,6 +48,16 @@ else # an earlier build with Freedoom left these in the staging directory
   for f in "$B/root/usr/share/applications/freedoom.app" "$B/root/usr/share/games/doom/freedoom-COPYING.txt"; do [ -f "$f" ] && rm "$f"; done
 fi
 
+# ---- the web browser's fonts (fonts/liberation/): read the first time a page uses a face ----
+mkdir -p "$F/fonts"
+for f in fonts/liberation/*.ttf; do
+  [ -f "$f" ] || continue
+  n=$(basename "$f")
+  add /usr/share/fonts/liberation/$n "$f" files/fonts/$n
+done
+# the licence goes with the files on the server (it is in the image already, rootfs/usr/share/licenses)
+[ -f fonts/liberation/LICENSE ] && command cp fonts/liberation/LICENSE "$F/fonts/Liberation-OFL.txt"
+
 # ---- test files for bin/ktest.c (tools/remote-node.mjs knows the .once. .flaky. .slow. names) ----
 T=/usr/share/tests/remote
 mk() { [ -f "$F/test/$1" ] || printf '%s\n' "$2" > "$F/test/$1"; }

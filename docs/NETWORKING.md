@@ -132,7 +132,7 @@ tested: the deployed site, TLS on port 443 from inside UC.OS (there is no TLS cl
 runs (by the code: the proxy then answers "signed-out", so the program gets the direct
 failure, and new relay connections get `ENETUNREACH`).
 
-There is no web client program yet: requests above were typed by hand with `printf ... | nc`.
+The web browser `web` (ARCHITECTURE.md section 19) is a client of all this: it sends HTTP/1.1 through routerd and fetches `https://` addresses on port 80, which a browser tab carries out as https. Checked under Node on 2026-12-01: `web --dump-layout http://example.com` fetched, parsed and laid out the real page.
 
 ## 3. What is still needed for a full TCP/IP connection
 
@@ -185,7 +185,7 @@ Without any of these, an ordinary tab keeps what section 2 lists.
 - **WebSocket in routerd**: turning an HTTP upgrade into a browser WebSocket would let
   UC.OS programs reach any public WebSocket service from a tab, without cross-origin
   limits.
-- **A web client** (`wget` or `curl`-like) and perhaps a text browser.
+- **A command-line web client** (`wget` or `curl`-like). The graphical browser `web` exists (ARCHITECTURE.md section 19); `web --dump-dom URL` prints a page's tree.
 - **HTTP/1.1 keep-alive and chunked request bodies** in routerd (one request per
   connection today; chunked bodies get `501`).
 - **Machine to machine**: BroadcastChannel between tabs of one browser, or WebRTC

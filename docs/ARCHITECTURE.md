@@ -1396,3 +1396,90 @@ Limits:
   by one.
 - `df` and `statfs` do not count arenas.
 - A file comes back into kernel memory only when its size goes to 0.
+
+## 19. The web browser (`libweb/`, `libjs/`, `bin/web/`)
+
+`web` is a browser written for UC.OS. Nothing in it comes from WebKit, Chromium, Gecko
+or any other engine: the HTML parser, the CSS engine, layout, paint, the image decoders
+and the JavaScript engine are our own C. A program opts into the engine with empty
+`USE_WEB` and `USE_JS` files in its directory; `USE_WEB` also links libui, libgfx and
+libarc (zlib for PNG).
+
+The pipeline, one file per stage in `libweb/` (`web.h` is the one header):
+
+| Stage | File | What it does |
+|---|---|---|
+| bytes in | `net.c` | `file://` (a directory is listed), `data:`, `http://` and `https://` as HTTP/1.1 over a socket through `routerd` (redirects, chunked bodies, charset from Content-Type). `https://` goes to port 80: in a browser tab the host sends port-80 HTTP out as https (section 16), under Node it stays plain HTTP. No TLS. |
+| HTML | `html.c`, `entities.c` | the WHATWG tokenizer and tree builder: insertion modes, the stack of open elements, active formatting elements with the adoption agency, foster parenting, SVG and MathML with their integration points, fragment parsing for `innerHTML`. Encodings: BOM, `<meta charset>`, UTF-8, windows-1252, ISO-8859-1, UTF-16. |
+| DOM | `dom.c` | nodes, attributes with cached id and class atoms, serialization, the html5lib dump format. Names are atoms: small integers, so matching compares integers. |
+| CSS | `css.c` | CSS Syntax Level 3 tokenizer and parser with its error recovery; selectors (Selectors Level 4: combinators, attributes with all operators, `:nth-*`, `:not/:is/:where/:has`, `:hover/:focus/:checked` ...) with specificity, matched right to left. |
+| cascade | `style.c` | a built-in style sheet written from the HTML standard's rendering section, presentational attributes, author sheets, the style attribute, `!important`; rules indexed by the id, class or tag of their rightmost compound; `@media` and `@supports`; custom properties and `var()`; `calc()`, `min()`, `max()`, `clamp()` folded to "px + percent"; colours (148 names, hex, `rgb`, `hsl`, `light-dark`); shorthands. Page zoom multiplies absolute lengths. |
+| layout | `layout.c` | boxes laid out top down at their final positions: block flow with margin collapsing, floats (lines narrow around them, new formatting contexts go beside them), inline layout with the half-leading model and `vertical-align`, inline-block, lists, tables (automatic widths, colspan, rowspan), flexbox, a grid subset, relative, absolute, fixed and sticky positioning. All boxes of one layout live in one arena, freed at once. |
+| paint | `paint.c` | backgrounds (rounded, gradients), borders (all styles), shadows, text with decorations, list markers, form controls, images (bilinear scaling), clipping, opacity as an alpha factor, z-index order; only what crosses the visible rectangle. |
+| fonts | `font.c` | Liberation Serif, Sans and Mono (metric-compatible with Times New Roman, Arial and Courier New), four faces each, remote files read on first use (`/usr/share/fonts/liberation`, from `fonts/liberation/` in the tree); widths from font units, so proportional text does not drift. |
+| images | `image.c` | PNG (all colour types and depths, palettes, transparency, Adam7) and JPEG (baseline and progressive, any sampling up to 2x2, restart markers), cached per document by URL. |
+| scripts | `script.c` | the DOM for JavaScript, on libjs (below). |
+
+Measured under Node with `web --bench` (2026-12-01), a generated 236 KB page with 10,152
+nodes and 9,665 boxes at 1024x768, best of 8 runs (first run in brackets): parse 2.7 ms
+(16), cascade 4.5 ms (29), layout 6.2 ms (93, which includes reading the fonts), paint of
+one screen 1.6 ms (8.4). Layout was 69 ms before its arena: the C library's `malloc`
+keeps one address-ordered free list, so thousands of small frees per layout cost half
+the time (node `--cpu-prof`).
+
+**Hostile pages.** A page must not be able to crash the browser or freeze UC.OS:
+
+- Scripts: a task over 5 seconds, or a page over 384 MiB (the JavaScript heap plus
+  1 KiB per DOM node), is stopped with an exception no `catch` holds (`libweb/script.c`,
+  `docs/JS.md` section 3). The check is reached inside long built-in loops and after
+  forced layouts too, not only in script loops.
+- Depth: every tree walk that a script can reach is iterative (`dom_next()` in
+  `web.h`): free, serialize, `textContent`, `cloneNode`, `querySelectorAll`,
+  `getElementsBy*`, the cascade. Elements deeper than `WEB_MAX_DEPTH` (512) get no
+  style, so layout and paint, which recurse per box, never go deeper.
+- Time: no operation is quadratic in the depth or the sibling count. Each node keeps
+  an `ST_CONNECTED` bit (`isConnected` without walking to the root); the parser keeps
+  a count of open elements per tag and an "open" bit per node (scope checks return at
+  once when no element of the tag is open); `:nth-*` reuses the last sibling position
+  (`dom_epoch` says when the tree changed); `js_unroot` finds a root through a hash.
+- Freed nodes: a script can free nodes (a removed subtree nothing refers to). The
+  window compares `doc->gen` after every entry into script and drops the old layout,
+  the hovered link and the open drop-down list before it uses them. Finalizers only
+  note a node whose wrapper died; `after_gc` (run by libjs at the end of a collection,
+  `js_set_gc_hook`) finds each detached root once and frees what no wrapper reaches.
+- Freeing in bulk: the C library's `free` walks one address-ordered list from the
+  bottom, so freeing 100,000 nodes one by one in tree order took 65 s in UC.OS. A
+  document, a subtree and the wrapper records of one collection are gathered
+  (`web_free_begin`, `web_free`, `web_free_end` in `dom.c`), sorted by address with a
+  radix sort, and freed from the top: each block merges with the neighbour freed just
+  before it. The same page now takes 0.38 s.
+
+`tools/tests/web/hostile.c` has 31 such pages (endless loops that catch the stop,
+memory bombs, 100,000-deep trees from script and from the parser, huge single
+allocations, loops of forced layouts, sparse arrays of length 4e9). All end within the
+limits, natively with AddressSanitizer and leak checking, and the page still runs a
+script afterwards.
+
+**Memory.** Computed styles are shared between elements (`style_intern()`): equal
+styles are one copy in the document's table. Nothing may write into a style once it is
+computed; layout copies one before changing it (`own_style()`). Unused styles are freed
+by `style_sweep()`, which the window calls when no layout exists. Measured natively
+(2026-12-01) on a generated page of 6,097 elements: cascade 4,504 KiB before, 164 KiB
+after (13 different styles); layout 6,024 KiB before, 3,719 KiB after (line fragment
+arrays start at 2 entries instead of 16). The price is in the cascade: each style is
+compared with the previous sibling's, or hashed (the plain data before `content` in
+`wstyle`, 4 bytes at a time) and looked up. `web --bench` in UC.OS under Node on a page
+of 600 cards (12,608 nodes), best of 8: cascade 5.6 ms before, 6.6 ms after; layout 3.3
+before, 2.8 after; paint 1.2 before, 0.9 after; the whole page 13.2 to 13.5 ms both
+ways.
+
+`bin/web/main.c` is the window: an address bar, a status line, history, scrolling,
+links, hover (`:hover` restyles only when some rule uses it), forms (text fields,
+check boxes, radio buttons, selects; GET submission), Tab navigation, zoom
+(`UI_EV_ZOOM`). It also has text modes for tests: `--dump-dom`, `--dump-css`,
+`--dump-layout`, `--bench`.
+
+What is not there: TLS of its own, cookies, POST, iframes, SVG drawing, GIF, WebP,
+video, CSS transforms, animations and transitions, multi-column layout, web fonts, the
+full table of 2,231 named character references (all of HTML 4's are in), template
+contents as separate fragments, `<select>` drop-down menus.
