@@ -1,0 +1,69 @@
+WEB(1)                    UC.OS Manual                    WEB(1)
+
+NAME
+       web - a web browser written for UC.OS
+
+SYNOPSIS
+       web [URL | FILE]
+       web --dump-dom URL
+       web --dump-css URL
+       web --dump-layout URL [WIDTHxHEIGHT]
+       web --bench URL [WIDTHxHEIGHT] [RUNS]
+
+DESCRIPTION
+       Opens a window on the page (the start page when no
+       address is given). The engine is libweb, written from
+       scratch in C for this system: an HTML parser that follows
+       the WHATWG standard, a CSS cascade, layout (blocks, lines,
+       floats, lists, tables, flexbox, a grid subset, relative,
+       absolute and fixed positioning), PNG and JPEG images
+       (baseline and progressive), and page scripts on our own
+       JavaScript engine.
+
+       An address may be a file path, a directory (it is listed),
+       file://, data: or http:// and https://. Web requests go
+       through the router (routerd). In a browser tab, UC.OS
+       reaches only sites that allow cross-origin reads; under
+       Node any site answering plain HTTP. There is no TLS in
+       UC.OS: https:// is fetched on port 80, which a browser tab
+       sends out as https.
+
+KEYS
+       Ctrl+L, F6       the address bar; Enter goes there
+       Alt+Left/Right   back and forward
+       Backspace        back (outside text fields)
+       F5, Ctrl+R       reload
+       Up, Down, Page Up, Page Down, Space, Home, End
+                        scroll
+       Tab, Shift+Tab   next and previous link or form field;
+                        Enter opens a focused link
+       Ctrl+= Ctrl+-    zoom in and out (Ctrl+0: 100%)
+       Escape           leave the address bar or a text field
+
+       A middle click on a link opens it. Clicking a check box
+       or radio button toggles it; clicking a selection list
+       picks its next option.
+
+TEST MODES
+       --dump-dom      the DOM tree, in the html5lib test format
+       --dump-css      the page's style sheets as parsed
+       --dump-layout   the box tree, with positions and lines
+       --bench         times parsing, the cascade, layout and
+                       painting one screen, RUNS times (default
+                       5); the first run is cold
+
+NOT SUPPORTED
+       TLS of its own, cookies, forms sent with POST, iframes,
+       SVG drawing, video, CSS animations and transforms,
+       multi-column text, GIF, WebP and SVG images, web fonts.
+
+FILES
+       /usr/share/web/start.html   the start page
+       /usr/share/fonts/liberation the page fonts (fetched the
+                                   first time a page uses one)
+
+SEE ALSO
+       sh(1); the router is described in docs/NETWORKING.md of
+       the UC.OS sources
+
+UC.OS                          December 2026                WEB(1)

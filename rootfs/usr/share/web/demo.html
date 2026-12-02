@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>What the engine draws</title>
+<style>
+  body { font-family: Georgia, serif; max-width: 900px; margin: 24px auto; padding: 0 16px; color: #222; background: #fbf8f1; }
+  h1 { font-family: Arial, sans-serif; border-bottom: 3px double #b8860b; padding-bottom: 6px; }
+  h2 { font-family: Arial, sans-serif; color: #8b4513; margin-top: 32px; }
+  .box { border: 2px solid #444; padding: 10px; margin: 8px 0; background: white; }
+  .float-l { float: left; width: 140px; height: 90px; margin: 0 12px 6px 0; background: #ffd27f; border-radius: 8px; }
+  .float-r { float: right; width: 120px; margin: 0 0 6px 12px; padding: 6px; background: #c7e8ff; border: 1px dashed #36c; font-size: 13px; }
+  .clear { clear: both; }
+  .flex { display: flex; gap: 10px; align-items: center; }
+  .flex > div { padding: 10px; background: #e7f4e4; border: 1px solid #6a6; border-radius: 6px; }
+  .grow { flex: 1; text-align: center; }
+  .push { margin-left: auto; }
+  .col { display: flex; flex-direction: column; gap: 6px; width: 200px; }
+  .col div { background: #eee; padding: 4px 8px; }
+  table { border-collapse: separate; border-spacing: 0; width: 100%; font-family: Arial, sans-serif; font-size: 14px; }
+  th { background: #333; color: white; padding: 6px 10px; text-align: left; }
+  td { padding: 6px 10px; border-bottom: 1px solid #ccc; }
+  tr:nth-child(even) td { background: #f3f3f3; }
+  .num { text-align: right; font-family: monospace; }
+  .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; background: #8b4513; color: white; font-size: 12px; font-family: Arial, sans-serif; }
+  .shadow { box-shadow: 0 4px 12px rgba(0,0,0,0.25); border-radius: 10px; padding: 16px; background: white; margin: 16px 0; }
+  .grad { background: linear-gradient(90deg, #ff512f, #dd2476); color: white; padding: 18px; border-radius: 10px; font-family: Arial, sans-serif; font-weight: bold; text-align: center; }
+  .rel { position: relative; height: 80px; background: #f0e6ff; border: 1px solid #96c; }
+  .abs { position: absolute; right: 8px; bottom: 8px; background: #96c; color: white; padding: 4px 8px; font-size: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .grid div { background: #fff4d6; border: 1px solid #e0b040; padding: 8px; text-align: center; }
+  blockquote { border-left: 4px solid #b8860b; margin: 12px 0; padding: 4px 16px; color: #555; font-style: italic; }
+  pre { background: #282828; color: #ebdbb2; padding: 12px; border-radius: 6px; overflow: hidden; }
+  .center { width: 60%; margin: 12px auto; text-align: center; border: 1px solid #aaa; padding: 8px; }
+  input[type=text] { border: 1px solid #999; border-radius: 4px; padding: 4px 6px; }
+  button { background: #8b4513; color: white; border: none; border-radius: 4px; padding: 5px 12px; }
+  .vars { --accent: #2a9d8f; color: var(--accent); border: 2px solid var(--accent); padding: calc(4px + 0.5em); width: calc(50% - 20px); }
+</style>
+</head>
+<body>
+<h1>What the engine draws</h1>
+<p>Each section below exercises one part of the layout engine. Text is set in <em>Liberation Serif</em>, <strong>bold</strong>, <i>italic</i>, <u>underlined</u>, <s>struck</s>, <code>monospace</code>, with H<sub>2</sub>O and E = mc<sup>2</sup>, and an <a href="start.html">ordinary link</a>.</p>
+
+<h2>Floats</h2>
+<div class="box">
+  <div class="float-l"></div>
+  <div class="float-r">A right float with a dashed border and its own small text.</div>
+  Lines of text flow around both floats. The engine narrows each line box by the floats that cross it, and goes back to the full width once the text passes below them. This paragraph is long enough to show that: it keeps going for a few more lines, so that the left float ends and the lines become wider again, all the way to the right float or to the edge of the box.
+  <div class="clear"></div>
+</div>
+
+<h2>Flexbox</h2>
+<div class="flex box">
+  <div>fixed</div>
+  <div class="grow">flex: 1 takes the rest</div>
+  <div>fixed</div>
+</div>
+<div class="flex box">
+  <span class="pill">tag</span><span class="pill">another</span>
+  <div class="push">margin-left: auto pushes me right</div>
+</div>
+<div class="col box"><div>a column</div><div>of three</div><div>items</div></div>
+
+<h2>Grid</h2>
+<div class="grid"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div></div>
+
+<h2>Tables</h2>
+<table>
+  <tr><th>Program</th><th>What it is</th><th class="num">Lines</th></tr>
+  <tr><td>kernel</td><td>processes, files, pipes, sockets</td><td class="num">7,530</td></tr>
+  <tr><td>libweb</td><td>this engine</td><td class="num">9,000</td></tr>
+  <tr><td>libgfx</td><td>TrueType rasterizer and 2D drawing</td><td class="num">1,830</td></tr>
+  <tr><td colspan="2">all of them together, a cell that spans two columns</td><td class="num">76,000</td></tr>
+</table>
+
+<h2>Lists</h2>
+<ol><li>first</li><li>second<ul><li>nested bullet</li><li>another</li></ul></li><li>third</li></ol>
+<ol type="i" start="4"><li>roman, starting at four</li><li>five</li></ol>
+
+<h2>Images</h2>
+<p><img src="img/icon-interlaced.png" alt="an icon" style="float: left; margin-right: 12px">PNG images are decoded by the engine itself: every colour type and bit depth, palettes with transparency and interlaced files. The icon on the left has a transparent background and is interlaced. The picture below is scaled to the width of the page with <code>max-width: 100%</code>.</p>
+<p style="clear: left"><img src="img/hills.png" alt="hills at sunset" style="width: 100%; border-radius: 8px"></p>
+
+<h2>Boxes and colour</h2>
+<div class="shadow">A box with a shadow and rounded corners.</div>
+<div class="grad">A linear gradient from orange-red to pink</div>
+<div class="rel" style="margin-top: 12px">A relatively positioned box. <div class="abs">absolute, bottom right</div></div>
+<div class="center">centred with margin: auto, width 60%</div>
+<div class="vars">custom properties and calc(): var(--accent), width calc(50% - 20px)</div>
+
+<h2>Quotes and code</h2>
+<blockquote>Write programs that do one thing and do it well. Write programs to work together.</blockquote>
+<pre>$ ls ~/unix_club | wc -l
+     5
+$ echo "white space is kept here"</pre>
+
+<h2>Forms</h2>
+<p><input type="text" placeholder="type here"> <button>A button</button> <input type="checkbox" checked> checked <input type="radio" name="r" checked> on <input type="radio" name="r"> off
+<select><option>first option</option><option selected>the selected one</option></select></p>
+
+<p style="text-align: justify">Justified text spreads the words of every line except the last so that both edges are straight. It is mostly used in books and newspapers, where long columns of text look tidier when both margins line up exactly with each other.</p>
+<p style="text-align: right">right aligned</p>
+<hr>
+<p style="font-size: small; color: #777">The end of the demo. <a href="start.html">Back to the start page</a>.</p>
+</body>
+</html>

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scripts in UC.OS web</title>
+<style>
+  body { font-family: Arial, sans-serif; max-width: 760px; margin: 24px auto; padding: 0 16px; background: #f4f1ea; color: #222; }
+  h1 { font-size: 26px; margin-bottom: 4px; }
+  .sub { color: #777; margin-top: 0; }
+  section { background: white; border: 1px solid #ddd; border-radius: 8px; padding: 14px 18px; margin: 14px 0; }
+  h2 { font-size: 17px; margin: 0 0 10px; color: #8b4513; }
+  button { background: #fe8019; color: #282828; border: none; border-radius: 5px; padding: 6px 14px; font-weight: bold; }
+  button.ghost { background: #eee; color: #333; }
+  .count { font-size: 32px; font-weight: bold; margin: 0 12px; vertical-align: middle; }
+  ul#todo { padding-left: 20px; } ul#todo li.done { text-decoration: line-through; color: #999; }
+  input[type=text] { border: 1px solid #aaa; border-radius: 4px; padding: 5px 8px; width: 240px; }
+  .clock { font-family: monospace; font-size: 22px; }
+  .box { width: 60px; height: 60px; background: #83a598; border-radius: 8px; display: inline-block; margin-right: 8px; }
+  .box.on { background: #fb4934; border-radius: 30px; }
+  pre#log { background: #282828; color: #b8bb26; padding: 10px; border-radius: 6px; font-size: 13px; min-height: 40px; white-space: pre-wrap; }
+  .bar { height: 14px; background: #eee; border-radius: 7px; overflow: hidden; }
+  .bar > div { height: 14px; background: linear-gradient(90deg, #b8bb26, #fabd2f); width: 0; }
+</style>
+</head>
+<body>
+<h1>Scripts</h1>
+<p class="sub">Everything on this page is driven by JavaScript running on the UC.OS engine.</p>
+
+<section>
+  <h2>A counter</h2>
+  <button id="minus" class="ghost">-1</button><span class="count" id="count">0</span><button id="plus">+1</button>
+</section>
+
+<section>
+  <h2>A list you can add to</h2>
+  <input type="text" id="item" placeholder="something to do"> <button id="add">Add</button>
+  <ul id="todo"><li>click an item to cross it out</li></ul>
+</section>
+
+<section>
+  <h2>A choice</h2>
+  <select id="theme">
+    <option value="deck" selected>deck (Gruvbox)</option>
+    <option value="brand">brand (the club's colours)</option>
+    <optgroup label="From the ricing scene">
+      <option value="catppuccin-mocha">Catppuccin Mocha</option>
+      <option value="nord">Nord</option>
+      <option value="tokyo-night">Tokyo Night</option>
+      <option value="dracula" disabled>Dracula (not shipped)</option>
+    </optgroup>
+  </select>
+  <span id="chosen">You picked: deck</span>
+</section>
+
+<section>
+  <h2>Timers</h2>
+  <div>Time since the page loaded: <span class="clock" id="clock">0.0</span> s</div>
+  <div class="bar" style="margin-top: 8px"><div id="progress"></div></div>
+</section>
+
+<section>
+  <h2>Classes and styles</h2>
+  <span class="box" id="b1"></span><span class="box" id="b2"></span><span class="box" id="b3"></span>
+  <button id="toggle">Toggle</button>
+</section>
+
+<section>
+  <h2>The language</h2>
+  <pre id="log"></pre>
+</section>
+
+<script>
+  const $ = (s) => document.querySelector(s);
+  let n = 0;
+  const show = () => { $('#count').textContent = n; $('#count').style.color = n < 0 ? '#cc241d' : n > 0 ? '#98971a' : '#222'; };
+  $('#plus').addEventListener('click', () => { n++; show(); });
+  $('#minus').addEventListener('click', () => { n--; show(); });
+
+  const list = $('#todo');
+  const add = () => {
+    const v = $('#item').value.trim();
+    if (!v) return;
+    const li = document.createElement('li');
+    li.textContent = v;
+    list.appendChild(li);
+    $('#item').value = '';
+  };
+  $('#add').onclick = add;
+  $('#item').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+  list.addEventListener('click', (e) => { if (e.target.tagName === 'LI') e.target.classList.toggle('done'); });
+
+  const t0 = performance.now();
+  setInterval(() => {
+    const s = (performance.now() - t0) / 1000;
+    $('#clock').textContent = s.toFixed(1);
+    $('#progress').style.width = ((s * 10) % 100) + '%';
+  }, 100);
+
+  $('#theme').addEventListener('change', (e) => { $('#chosen').textContent = 'You picked: ' + e.target.value + ' (' + e.target.options.length + ' options)'; });
+  $('#toggle').addEventListener('click', () => {
+    document.querySelectorAll('.box').forEach((b, i) => setTimeout(() => b.classList.toggle('on'), i * 150));
+  });
+
+  // a few lines of modern JavaScript, printed into the page
+  class Shape { constructor(name) { this.name = name; } area() { return 0; } toString() { return `${this.name}: ${this.area().toFixed(2)}`; } }
+  class Circle extends Shape { constructor(r) { super('circle'); this.r = r; } area() { return Math.PI * this.r ** 2; } }
+  class Square extends Shape { constructor(s) { super('square'); this.s = s; } area() { return this.s * this.s; } }
+  const shapes = [new Circle(1), new Square(3), new Circle(2.5)];
+  const lines = [];
+  lines.push(...shapes.map(String));
+  const { total, biggest } = shapes.reduce((acc, s) => ({ total: acc.total + s.area(), biggest: s.area() > acc.biggest.area() ? s : acc.biggest }), { total: 0, biggest: shapes[0] });
+  lines.push(`total area ${total.toFixed(2)}, the biggest is the ${biggest.name}`);
+  const words = 'the quick brown fox jumps over the lazy dog the end'.split(' ');
+  const freq = new Map();
+  for (const w of words) freq.set(w, (freq.get(w) || 0) + 1);
+  lines.push('most frequent word: ' + [...freq].sort((a, b) => b[1] - a[1])[0].join(' x'));
+  lines.push('JSON: ' + JSON.stringify({ engine: 'libjs', ok: true, list: [1, 2, 3] }));
+  (async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    await wait(300);
+    lines.push('an async function resumed after 300 ms');
+    $('#log').textContent = lines.join('\n');
+  })();
+  $('#log').textContent = lines.join('\n');
+</script>
+</body>
+</html>
