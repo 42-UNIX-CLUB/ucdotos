@@ -134,7 +134,7 @@ static struct inode *inode_alloc(u32 mode) {
 static void inode_free(struct inode *i) {
   vfs_ninodes--;
   store_forget(i);
-  if (i->owned) kfree(i->data);
+  reg_drop(i);
   if (i->dir) kfree(i->dir->tab); /* the dirdata itself is part of the inode block */
   locks_free(i); /* also forgets the inode in the lock bookkeeping */
   kfree(i);
@@ -750,11 +750,39 @@ void vfs_init(void) {
 }
 
 /* ---- regular files ---- */
+/* Where the contents are: in a kernel block, or for a large file in arena chunks (arena.c). */
+void reg_drop(struct inode *i) {
+  if (IS_ARENA(i)) arena_trunc(i, 0);
+  else if (i->owned) kfree(i->data);
+  i->data = NULL; i->cap = 0; i->owned = 0;
+}
+static int reg_to_arena(struct inode *i) {
+  if (IS_ARENA(i)) return 0;
+  if (!S_ISREG(i->mode) || i->kind || i->priv || (i->sflags & S_LAZY_BIT)) return -EINVAL; /* not loaded yet, or not a plain file */
+  u8 *old = i->data, was = i->owned;
+  u32 cap = i->cap;
+  i->data = NULL; i->cap = 0; i->owned = 2; /* data is the chunk table from here on */
+  if (i->size && arena_write(i, 0, 0, (u32)(usize)old, i->size)) { /* no room: it stays inside */
+    arena_trunc(i, 0);
+    i->data = old; i->cap = cap; i->owned = was;
+    return -ENOSPC;
+  }
+  if (was) kfree(old);
+  return 0;
+}
+void reg_maybe_arena(struct inode *i) { if (arena_min && i->size > arena_min) reg_to_arena(i); }
+int reg_kread(struct inode *i, u32 off, void *dst, u32 len) {
+  if ((u64)off + len > i->size) return -EINVAL;
+  if (IS_ARENA(i)) return arena_read(i, off, 0, (u32)(usize)dst, len);
+  memcpy(dst, i->data + off, len);
+  return 0;
+}
 static long reg_read(struct file *f, u32 ubuf, u32 len) {
   struct inode *i = f->ino;
   if (f->off >= i->size) return 0;
   if (len > i->size - f->off) len = i->size - f->off;
-  if (copy_to_user(ubuf, i->data + f->off, len)) return -EFAULT;
+  if (IS_ARENA(i)) { int e = arena_one(i, f->off, ubuf, len, 1); if (e < 0 || (!e && arena_read(i, f->off, 1, ubuf, len))) return -EFAULT; }
+  else if (copy_to_user(ubuf, i->data + f->off, len)) return -EFAULT;
   f->off += len;
   /* access time, "relatime" without the 24-hour rule: only when the file changed since
    * it was last read, so a read of an unchanged file never reads the clock */
@@ -788,10 +816,26 @@ static long reg_write(struct file *f, u32 ubuf, u32 len) {
   if (!user_ok(ubuf, len)) return -EFAULT; /* before growing the file for nothing */
   if ((u64)f->off + len > 0xffffffffu) return -ENOSPC;
   if (i->sflags & S_PERSIST_BIT) { long e = store_room(i, f->off + len); if (e) return e; } /* the browser's storage is full */
-  if (reg_reserve(i, f->off + len)) return -ENOSPC;
   u32 lo = f->off;
+  if (arena_min && !IS_ARENA(i) && f->off + len > arena_min) reg_to_arena(i); /* if it cannot move, it stays inside */
+  if (IS_ARENA(i)) {
+    /* bytes past the size are zero in every chunk (truncate keeps it so), so a hole needs no work */
+    if (f->off > i->size) lo = i->size;
+    u32 done = 0;
+    int e = arena_one(i, f->off, ubuf, len, 0);
+    e = e == 1 ? 0 : e ? e : arena_write_n(i, f->off, 1, ubuf, len, &done);
+    /* No chunk part of the way: the bytes already copied are in the file, some of them over
+     * what it held, so this is a short write of that many (they count, they get saved). */
+    if (e == -ENOSPC && done) { len = done; e = 0; }
+    if (e) { /* nothing was written: nothing past the size may stay behind */
+      if (f->off + len > i->size) { if (i->size) arena_trunc(i, i->size); else reg_drop(i); }
+      return e == -EFAULT ? -EFAULT : -ENOSPC;
+    }
+  } else {
+  if (reg_reserve(i, f->off + len)) return -ENOSPC;
   if (f->off > i->size) { lo = i->size; memset(i->data + i->size, 0, f->off - i->size); }
   if (copy_from_user(i->data + f->off, ubuf, len)) return -EFAULT;
+  }
   f->off += len;
   if (f->off > i->size) i->size = f->off;
   i->mtime = i->ctime = vfs_now();
@@ -810,6 +854,11 @@ const struct fops dir_fops = {NULL, NULL, always_ready, dir_close, NULL};
 int reg_truncate(struct inode *i, u32 size) {
   u32 old = i->size;
   if (size > i->size && (i->sflags & S_PERSIST_BIT)) { long e = store_room(i, size); if (e) return e; }
+  if (arena_min && !IS_ARENA(i) && size > arena_min) reg_to_arena(i);
+  if (IS_ARENA(i)) {
+    if (!size) reg_drop(i); /* empty: an ordinary file again (data is NULL, cap 0), its table freed */
+    else if (size < i->size) arena_trunc(i, size); /* frees whole chunks past the end, zeroes the rest of the last one */
+  } else
   if (size > i->size) { if (reg_reserve(i, size)) return -ENOSPC; memset(i->data + i->size, 0, size - i->size); }
   i->size = size;
   i->mtime = i->ctime = vfs_now();
@@ -865,6 +914,12 @@ EXPORT(settings_read) int settings_read(u32 slot) {
   if (i->size > SETTINGS_LIMIT) return -EFBIG;
   settings_info[0] = i->size;
   settings_info[1] = (u32)(usize)i->data;
+  if (IS_ARENA(i)) { /* a file that was large once: its bytes are not in kernel memory */
+    static u8 *scratch; /* made at the first such file and kept: the host reads it after this call */
+    if (!scratch && !(scratch = kmalloc(SETTINGS_LIMIT))) return -ENOMEM;
+    if (reg_kread(i, 0, scratch, i->size)) return -EIO;
+    settings_info[1] = (u32)(usize)scratch;
+  }
   settings_info[2] = (i->sflags & S_LAZY_BIT) ? i->sid : 0;
   return 0;
 }
@@ -910,7 +965,7 @@ EXPORT(settings_write) int settings_write(u32 mask, u32 s0, u32 s1, u32 s2, u32 
       dir_changed(dirs[n]);
       store_ns(1, dirs[n], added[n]->name, added[n]->nlen, i);
     }
-    if (i->owned) kfree(i->data);
+    reg_drop(i);
     i->data = buffers[n]; buffers[n] = NULL;
     i->size = i->cap = sizes[n]; i->owned = 1;
     i->mtime = i->ctime = vfs_now();

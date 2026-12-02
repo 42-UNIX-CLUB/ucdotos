@@ -134,9 +134,10 @@ u32 remote_blocks(struct inode *i) {
 static void finish(struct remote *r, int ok) {
   struct inode *i = r->ino;
   if (ok) {
-    if (i->owned) kfree(i->data);
+    reg_drop(i);
     i->data = r->buf; i->size = i->cap = r->size; i->owned = 1;
     i->priv = NULL; /* an ordinary file from now on */
+    reg_maybe_arena(i); /* after that: only an ordinary file moves to an arena */
     r->failed = 0;
   } else {
     kfree(r->buf);
@@ -267,7 +268,7 @@ static const char *word(const char *p, const char *end, const char **w, u32 *n) 
 }
 void remote_init(void) {
   struct inode *m = vfs_lookup(vfs_root, MANIFEST);
-  if (!m || (m->mode & S_IFMT) != S_IFREG) return;
+  if (!m || (m->mode & S_IFMT) != S_IFREG || IS_ARENA(m)) return;
   const char *p = (const char *)m->data, *end = p + m->size;
   int n = 0;
   while (p < end) {

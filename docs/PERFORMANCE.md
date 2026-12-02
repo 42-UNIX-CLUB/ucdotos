@@ -532,6 +532,40 @@ measured slower. `kernel.wasm`
 149,783 to 150,335 bytes. A single call can still grow kernel memory by up to 2 GiB
 (STATUS.md, known problems).
 
+**Large files outside kernel memory (2026-12-01).** The arena design (ARCHITECTURE.md
+section 18), against the same build with arenas off.
+
+Memory in Chromium, three alternating runs a side: the kernel at 19.1 MiB at boot either
+way; after one 20.9 MB file 41.1 MiB off and 19.1 on, and the same after `rm` (off: kernel
+memory never shrinks). 150 rounds of creating and deleting a 20 MiB file ran without error,
+about 1 s each, and left the kernel at 39.1 MiB off and 19.1 on. A forced collection right
+after `rm` freed 20.5, -10.3 and 22.1 MiB with arenas on, and 0.5, 0.5 and 1.7 off. The
+tab's PSS between stages is not readable: it swings by up to 30 MiB between runs.
+
+Speed, 16 rounds on the final build, ratios of best and median with arenas on against off
+on the same build (control: off again):
+
+| | Node (load 2.8 to 3.4) | Chromium (load 3.2 to 3.9) |
+|---|---|---|
+| a new 32 MiB file in 4 KiB writes | off 3.37 / 3.54 ms; on 1.002 / 1.127 (control 0.983 / 1.056) | off 4.00 / 4.75 ms; on 1.100 / 1.021 (control 1.000 / 0.989) |
+| 64-byte appends | off 115 / 128 ns; on 1.079 / 1.102 (control 1.036 / 1.033) | on 0.945 / 0.976 |
+| 4 KiB reads of a large file | off 0.34 / 0.41 us; on 0.720 / 0.674 | off 0.30 / 0.34 us; on 0.876 / 0.901 |
+| 64-byte reads of a large file | off 32.4 / 34.8 ns; on 1.291 / 1.247 (control 1.000 / 0.999) | off 53.4 / 58.7 ns; on 1.057 / 1.065 (control 1.000 / 1.000) |
+| starting a 287 KiB program | off 199 / 232 us; on 1.046 / 1.037 (control 1.127 / 1.036) | off 194 / 209 us; on 0.876 / 1.110 (control 0.897 / 0.967) |
+| sockets, `/bin/true` | no difference | no difference |
+
+By the rule, one row is slower in each engine: 64-byte reads of a large file, 25 to 29%
+under Node and 5.7 to 6.5% in Chromium (just past the rule). 4 KiB reads are faster, 28 to
+33% under Node and 10 to 12% in Chromium. Under Node, appends and the new file pass the rule
+on the median only. That 64-byte read row is not stable: earlier builds of the same design
+showed it anywhere between no difference and 19% slower across runs; the figures above are
+the final build's. `sysbench` (files below the threshold): no row differs in Chromium;
+under Node none differs except the pipe row, 0.929 / 0.926 with arenas on (control 1.002 /
+0.987), faster and not explained, since that row touches no file.
+
+Tried and left out: zeroing a reused chunk lazily (no gain measured), and a cached record of
+the last chunk used (it would need its state reset in nine places).
+
 **vi's lines (2026-12-01).** vi kept every line as two `malloc` blocks (a 16-byte header,
 and the text with 16 spare bytes), so a 7-byte line cost about 64 bytes. A line read from a
 file now keeps its text in the same block as the header, with no spare room; the text moves

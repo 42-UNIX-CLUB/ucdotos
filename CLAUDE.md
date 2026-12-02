@@ -76,7 +76,9 @@ browser page (boot/page.mjs)        canvas, keyboard, mouse; shows the kernel's 
   root and starts the desktop as `user` (1000); permissions are enforced; `su` and `sudo`
   work only in a session booted with `ucos.admin=1`. A test program started as pid 1 is
   root; `--init=/bin/init --args="/bin/PROG"` runs it as the desktop user. Sound plays through
-  `/dev/dsp`, mixed on the browser's audio thread (`docs/SOUND.md`). The network stack is
+  `/dev/dsp`, mixed on the browser's audio thread (`docs/SOUND.md`). A file over 256 KiB
+  keeps its contents in separate wasm memories ("arenas") that can be given back to the
+  browser (`docs/ARCHITECTURE.md` section 18). The network stack is
   our own TCP/IP in the kernel; beyond the machine it reaches only what the router
   (`routerd`) can carry: see `docs/NETWORKING.md`.
 - System call numbers and structures are Linux's generic ("asm-generic") ones, in
@@ -94,7 +96,7 @@ Chromium is needed only for `tools/browser.mjs`.
 make B=build-NAME                 # kernel, libc, every program, initrd. ALWAYS pass your own B=
 make B=build-NAME PROGS="sh ls"   # only these programs go in the image (others may be mid-edit)
 make B=build-NAME dist            # build-NAME/dist: static folder for any web server
-make B=build-NAME test            # kernel, C library, uconf, shell, sound, network, router and platform suites; fails if any check fails
+make B=build-NAME test            # kernel, C library, uconf, shell, sound, network, router, platform and large-file suites; fails if any check fails
 
 node tools/run.mjs  --build=build-NAME --init=/bin/ktest            # console only, for tests
 node tools/shot.mjs --build=build-NAME --script=tools/tests/desktop.mjs   # headless, PNG screenshots
@@ -113,6 +115,7 @@ The suites that must stay green (counts as of 2026-12-01):
 | Router | `node tools/tests/router-http.mjs` | 24 checks, 0 failed |
 | Dotfile parser | `node tools/run.mjs --init=/bin/uconftest` | 66 checks, 0 failed |
 | Platform link (offline) | `node tools/tests/platform-local.mjs` | 27 checks, 0 failed |
+| Large files | `node tools/run.mjs --init=/bin/arenatest` | 49 checks, 0 failed (45 with arenas off) |
 | Desktop | `node tools/shot.mjs --script=tools/tests/desktop.mjs` | look at the 6 screenshots |
 
 Component suites (terminal, window manager, editor, htop, fetch, Doom) are listed in
@@ -123,7 +126,7 @@ Component suites (terminal, window manager, editor, htop, fetch, Doom) are liste
 | Path | What | Lines (approx.) |
 |---|---|---|
 | `abi/abi.h` | syscall numbers, errno, structs shared by kernel and programs | 230 |
-| `kernel/` | the kernel: `syscall.c proc.c fork.c signal.c vfs.c fs_sys.c procfs.c store.c pipe.c tty.c sock.c fb.c dev.c klib.c main.c audio.c remote.c`, and the network stack `net.h timer.c netif.c ip.c udp.c tcp.c inet.c hostnet.c` | 7,530 |
+| `kernel/` | the kernel: `syscall.c proc.c fork.c signal.c vfs.c fs_sys.c procfs.c store.c pipe.c tty.c sock.c fb.c dev.c klib.c main.c audio.c remote.c arena.c`, and the network stack `net.h timer.c netif.c ip.c udp.c tcp.c inet.c hostnet.c` | 7,530 |
 | `boot/` | `host.mjs` (the machine), `audio.mjs` + `audio-worklet.js` (sound), `hostnet.mjs` (the router's way out), `page.mjs` + `index.html` (the page), `keys.mjs` (key codes), `store.mjs` (persistence), `settings.mjs` (backup and restore) | 2,330 |
 | `lib/` | `string.c`, `fmt.c` (vsnprintf): shared by kernel and libc; `mem.s` (kernel) and `umem.s` (libc): memcpy, memmove, memset | 530 |
 | `libc/` | our C library: `include/`, `src/`, `crt/crt0.c` | 5,440 |
