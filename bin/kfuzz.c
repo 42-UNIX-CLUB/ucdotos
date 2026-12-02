@@ -43,6 +43,7 @@
 #include <errno.h>
 #include <time.h>
 #include <poll.h>
+#include <signal.h>
 #include <dirent.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -631,6 +632,7 @@ static int worker(unsigned long long seed, long iters) {
   fd = open(KDIR "/f", O_RDWR | O_CREAT, 0644);
   if (fd < 0) fd = park[1] >= 0 ? park[1] : (pipe(park), park[1]);
   if (fd != MYFILE) { dup2(fd, MYFILE); close(fd); }
+  signal(SIGHUP, SIG_DFL); /* the supervisor ignores it and a child inherits that: a worker dies of it as any program */
   if (chance(80)) __syscall0(SYS_setsid); /* own session: a hangup must not reach the supervisor */
   for (long i = 0; i < iters; i++) one_call();
   return 0;
@@ -778,6 +780,11 @@ static int supervisor(long iters, double tlimit, int run_ktest) {
   snapshot(1, "/tmp", 0);
   long heap0 = heap_used();
   double t0 = now_ms();
+  /* A worker in its own session can close a terminal whose foreground job a worker of ours
+   * put in this session: the hangup then goes to every process of this session, this one
+   * too, and the run ended with no result (seed 105, about 1 run in 30; more often with
+   * large files in arenas). The supervisor must outlive whatever its workers do. */
+  signal(SIGHUP, SIG_IGN);
   __syscall0(SYS_setsid);
   setup();
   long heap1 = heap_used();
@@ -827,6 +834,7 @@ static int supervisor(long iters, double tlimit, int run_ktest) {
     usleep(20000);
   }
   kill_everyone();
+  signal(SIGHUP, SIG_DFL); /* the workers are gone; ktest below must start with the default */
   for (int fd = 3; fd < 64; fd++) if (fd != LOGFD) close(fd);
   chdir("/tmp");
   remove_tree("kfuzz", 0);
