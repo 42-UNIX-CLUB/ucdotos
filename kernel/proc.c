@@ -100,9 +100,11 @@ int proc_spawn(struct proc *parent, const char *path, u8 *args, u32 args_len, co
   if (!exe) return lerr;
   if ((exe->mode & S_IFMT) != S_IFREG) return -EACCES;
   { int e = vfs_may_exec(exe); if (e) return e; } /* file system: no execute bit, or contents still loading (kernel/vfs.c) */
-  if (exe->size < 8 || memcmp(exe->data, "\0asm", 4)) return -ENOEXEC;
+  { u8 magic[4]; if (exe->size < 8 || reg_kread(exe, 0, magic, 4) || memcmp(magic, "\0asm", 4)) return -ENOEXEC; }
+  u8 *image = NULL; /* in an arena: the host compiles from kernel memory, so the program is copied in for the call */
+  if (IS_ARENA(exe) && (!(image = kmalloc(exe->size)) || reg_kread(exe, 0, image, exe->size))) { kfree(image); return -ENOMEM; }
   int pid = pid_alloc();
-  if (!pid) return -EAGAIN;
+  if (!pid) { kfree(image); return -EAGAIN; }
   struct proc *p = &procs[pid];
   memset(p, 0, sizeof *p);
   p->pid = pid;
@@ -130,7 +132,8 @@ int proc_spawn(struct proc *parent, const char *path, u8 *args, u32 args_len, co
     sig_fork_copy(p, parent);
     sig_exec_reset(p);
   }
-  host_spawn(pid, exe->data, exe->size, !exe->owned);
+  if (image) { host_spawn(pid, image, exe->size, 0); kfree(image); } /* the host has taken its copy by the time the call returns */
+  else host_spawn(pid, exe->data, exe->size, !exe->owned);
   return pid;
 }
 static void proc_free(struct proc *p) {
@@ -205,6 +208,7 @@ long proc_wait(int pid, u32 ustatus, int options) {
 EXPORT(set_current) void set_current(int pid) { cur = &procs[pid]; }
 EXPORT(proc_attach) void proc_attach(int pid, copy_fn in, copy_fn out, size_fn pages) {
   procs[pid].copy_in = in; procs[pid].copy_out = out; procs[pid].mem_pages = pages;
+  arena_proc_attach(pid);
 }
 /* the host reports how long the process ran since it was last resumed */
 EXPORT(proc_account) void proc_account(int pid, double ms) { procs[pid].cpu_ms += ms; }

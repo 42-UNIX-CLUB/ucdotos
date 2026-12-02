@@ -96,10 +96,12 @@ long sys_execve(u32 upath, u32 uargv, u32 uenvp) {
   if (!exe) return lerr;
   if ((exe->mode & S_IFMT) != S_IFREG) return -EACCES;
   { long e = vfs_may_exec(exe); if (e) return e; } /* file system: execute bit by the enforcement level, or contents still loading from the store (-ERESTARTSYS) */
-  if (exe->size < 8 || memcmp(exe->data, "\0asm", 4)) return -ENOEXEC;
+  { u8 magic[4]; if (exe->size < 8 || reg_kread(exe, 0, magic, 4) || memcmp(magic, "\0asm", 4)) return -ENOEXEC; }
   u8 *args;
   u32 len;
-  if ((err = args_from_user(uargv, uenvp, &args, &len)) < 0) return err;
+  u8 *image = NULL; /* as in proc_spawn */
+  if (IS_ARENA(exe) && (!(image = kmalloc(exe->size)) || reg_kread(exe, 0, image, exe->size))) { kfree(image); return -ENOMEM; }
+  if ((err = args_from_user(uargv, uenvp, &args, &len)) < 0) { kfree(image); return err; }
   /* point of no return */
   inode_get(exe); /* closing descriptors below must not free the program under us */
   for (int i = 0; i < NFD; i++) {
@@ -110,7 +112,7 @@ long sys_execve(u32 upath, u32 uargv, u32 uenvp) {
     if (f->ino && f->ino->locks) fs_close_fd(f); /* file system: a close drops the process's record locks, as close(2) */
     file_put(f); /* can hang up a terminal and kill us */
   }
-  if (cur->state != P_RUN) { kfree(args); inode_put(exe); return -ERESTARTSYS; }
+  if (cur->state != P_RUN) { kfree(args); kfree(image); inode_put(exe); return -ERESTARTSYS; }
   if (cur->args) kfree(cur->args);
   cur->args = args; cur->args_len = len;
   const char *base = strrchr(path, '/');
@@ -121,7 +123,8 @@ long sys_execve(u32 upath, u32 uargv, u32 uenvp) {
   cur->in_sigsuspend = 0;
   cur->sleep_until = 0;
   cur->block_ms = -1;
-  host_exec(cur->pid, exe->data, exe->size, !exe->owned);
+  if (image) { host_exec(cur->pid, image, exe->size, 0); kfree(image); }
+  else host_exec(cur->pid, exe->data, exe->size, !exe->owned);
   inode_put(exe);
   return -ERESTARTSYS;
 }

@@ -27,6 +27,7 @@ EXPORT(kmain) int kmain(u8 *initrd, u32 initrd_len, const char *cmdline) {
     if (!strncmp(c, " -- ", 4)) break; /* init's own arguments follow */
     if (!strncmp(c, "ucos.admin=", 11) && (c == cmdline || c[-1] == ' ')) vfs_admin = c[11] == '1';
   }
+  arena_setup(cmdline);
   for (const char *c = cmdline; c && *c; c++) /* kernel command line: init=/path */
     if (!strncmp(c, "init=", 5) && (c == cmdline || c[-1] == ' ')) {
       u32 n = 0;

@@ -317,6 +317,30 @@ int main(int argc, char **argv) {
     }
     CHECK("a forked child's copies: good ones work, a bad range gives EFAULT (in and out)", status_of(p) == 0);
   }
+  { /* a file large enough to live outside kernel memory (kernel/arena.c): the parent has read
+     * it, so its direct copies exist; a forked child and a migrated parent need their own */
+    static unsigned char blk[4096], back[4096];
+    int fd = open("/tmp/fork-big", O_CREAT | O_RDWR | O_TRUNC, 0600), ok = fd >= 0;
+    for (int k = 0; ok && k < 200; k++) { memset(blk, 'a' + k % 26, sizeof blk); ok = write(fd, blk, sizeof blk) == (ssize_t)sizeof blk; }
+    ok = ok && pread(fd, back, 4096, 100 * 4096) == 4096 && back[0] == 'a' + 100 % 26 && back[4095] == back[0];
+    pid_t p = fork();
+    if (p == 0) {
+      int bad = 0;
+      if (pread(fd, back, 4096, 150 * 4096) != 4096 || back[7] != 'a' + 150 % 26) bad |= 1;
+      memset(blk, '#', sizeof blk);
+      if (pwrite(fd, blk, 4096, 199 * 4096) != 4096) bad |= 2;
+      if (pwrite(fd, blk, 4096, 200 * 4096) != 4096) bad |= 4; /* the file grows in the child */
+      _exit(bad);
+    }
+    int st = status_of(p);
+    ok = ok && pread(fd, back, 4096, 199 * 4096) == 4096 && back[0] == '#' && pread(fd, back, 4096, 200 * 4096) == 4096 && back[4095] == '#';
+    CHECK("a large file across fork: the child reads and writes it, the parent sees it", ok && st == 0);
+    pid_t q = 1;
+    int bad = deep_migrate(3, 3, 0.5f, 2e9, &q);
+    ok = pread(fd, back, 4096, 50 * 4096) == 4096 && back[0] == 'a' + 50 % 26 && pwrite(fd, "moved", 5, 10) == 5 && pread(fd, back, 16, 0) == 16 && !memcmp(back + 10, "moved", 5) && back[0] == 'a';
+    CHECK("a large file after migrate(): reads and writes go on", bad == 0 && q == 0 && ok);
+    close(fd); unlink("/tmp/fork-big");
+  }
   { /* 100 forks: memory returns */
     long before = claimed();
     int bad = 0;

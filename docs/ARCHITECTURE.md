@@ -1339,3 +1339,60 @@ libarc/            archives and compression (section 12, "libarc"); USE_PKG also
   component is unpacked whole and then configured, which is how dpkg tolerates Depends
   cycles. Pinning (`preferences`) is not implemented: repositories are 500, the status
   file 100.
+
+## 18. Large files outside kernel memory (`kernel/arena.c`)
+
+Kernel memory never shrinks, so a large file that is removed would leave its size behind
+for good. A regular file whose size passes 256 KiB therefore keeps its contents in
+**arenas**: separate WebAssembly memories that the host makes when the kernel asks. The
+reference is the header comment of `kernel/arena.c`.
+
+- **Shape.** An arena is cut into 256 KiB chunks and holds at most 64 MiB; at most 8 arenas
+  live at once, so 512 MiB of large files in all. An arena's memory grows 2 MiB at a time.
+  The kernel keeps the allocator: which chunks are free and which file owns each used one.
+- **Access.** The kernel reaches an arena through a small wasm module (`AMOD` in
+  `boot/host.mjs`: copy in, copy out, zero, grow) that imports the arena and the kernel's
+  memory, so a copy is a wasm-to-wasm call, as with the per-process copy shim (section 6).
+  A copy between an arena and a process goes straight from one to the other through a
+  second instance of that shim, made the first time the pair is needed. A read or write
+  wholly inside one existing chunk, by a process that already has its shim, takes a fast
+  path (`arena_one` in `kernel/kernel.h`): one table read, one array read and the call,
+  with no state kept.
+- **Remote files.** A remote file (section 7) larger than the threshold moves into an arena
+  once it has been fetched.
+- **The file.** A file kept this way has `inode->owned == 2`; `inode->data` is then a table
+  of chunk numbers, one per 256 KiB of the file, 0 for a hole. In every chunk the bytes past
+  the file's size are zero. A sparse file holds only the chunks written, and `st_blocks`
+  says so.
+- **Giving memory back.** An arena with no used chunk is dropped: the kernel tells the host,
+  the host clears every reference, and the engine can free the whole memory. One empty
+  arena at most is kept 200 ms for the next large file (the spare), so a file that comes
+  right after does not start on fresh pages. An arena that
+  is at most a quarter used and wastes 4 MiB or more is first emptied into the others
+  (compaction). This is how the memory of a removed large file goes back to the browser.
+  Each arena's two tables (free chunks, owners) are allocated once at boot and kept, about
+  3 KiB an arena at the default sizes, so making and dropping arenas leaves the kernel heap
+  as it was.
+- **Settings.** On by default. The boot parameter
+  `ucos.arena=MIN,CHUNK,CAP,MAX,CMIN,GROW,SPARE` (KiB, except MAX, a count of arenas, and
+  SPARE, in ms) changes the threshold, the chunk size, an arena's limit, the number of
+  arenas, the waste that triggers compaction, the growth step and how long the spare is
+  kept; `MIN` 0 turns arenas off and every file stays in kernel memory. Default
+  `256,256,65536,8,4096,2048,200`. The Node tools pass it from the environment variable
+  `UCOS_ARENA`.
+- **Counters.** `/proc/meminfo` gains `KernelMemory`, `ArenaFiles`, `ArenaMemory`, `Arenas`,
+  `ArenaMade`, `ArenaDropped`, `ArenaMoved`, `ArenaCompact` and `ArenaSpare` when arenas are
+  on.
+
+Limits:
+- Starting a program that is kept in an arena, and saving or loading a large file through
+  the store (persistence), pass through a kernel block the size of the file.
+- When no arena has room, a write to a file already in an arena is short: it returns the
+  bytes that went in, and those are marked for saving; a write that gets nothing in returns
+  `ENOSPC`. A file not yet moved goes on growing in kernel memory (what should happen at the
+  cap is open, DECISIONS.md).
+- `fallocate` on a file in an arena sets its size without reserving chunks.
+- Files that share an arena go back to the browser together, or through compaction, not one
+  by one.
+- `df` and `statfs` do not count arenas.
+- A file comes back into kernel memory only when its size goes to 0.

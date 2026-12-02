@@ -84,7 +84,7 @@ struct inode {
   u32 ino, mode, uid, gid, nlink, size, cap;
   u32 refs;     /* open files, cwds, bound sockets; freed when this and nlink are both 0 */
   u8 *data;     /* file contents, or a symbolic link's target */
-  u8 owned;     /* data was kmalloc'ed (not a slice of the initrd) */
+  u8 owned;     /* 1: data was kmalloc'ed (not a slice of the initrd); 2: the contents are in arena chunks and data is the chunk table (arena.c) */
   u8 kind;      /* 0, or a /proc or magic-link kind (procfs.c) */
   u8 sflags;    /* persistence state (store.c) */
   u8 spare;
@@ -167,6 +167,22 @@ struct inode *vfs_cred_root(void);
 s64 vfs_now(void);
 int path_from_user(char *kdst, u32 usrc); /* copies at most VFS_PATH_MAX, 256 bytes at a time */
 int reg_truncate(struct inode *i, u32 size);
+/* A regular file that grows past arena_min bytes keeps its contents outside kernel memory,
+ * in chunks of separate WebAssembly memories (kernel/arena.c). arena_min 0 turns it off.
+ * Boot parameter ucos.arena=. */
+extern u32 arena_min;
+#define IS_ARENA(i) ((i)->owned == 2)
+void arena_setup(const char *cmdline);
+void arena_proc_attach(int pid);
+int arena_read(struct inode *i, u32 off, int user, u32 ptr, u32 len);  /* user 0: ptr is in kernel memory; 1: in the current process. 0 or -errno */
+int arena_write(struct inode *i, u32 off, int user, u32 ptr, u32 len);
+int arena_write_n(struct inode *i, u32 off, int user, u32 ptr, u32 len, u32 *done); /* *done: bytes copied before an error */
+void arena_trunc(struct inode *i, u32 size);                           /* size 0: the file holds nothing */
+u32 arena_blocks(struct inode *i);                                     /* 512-byte blocks held by i; NULL: by all files */
+int arena_status(char *buf, u32 cap);
+void reg_drop(struct inode *i);       /* free the contents wherever they are; the file is empty storage-wise */
+void reg_maybe_arena(struct inode *i); /* contents just arrived in kernel memory (store, remote): move them out if large */
+int reg_kread(struct inode *i, u32 off, void *dst, u32 len); /* contents into kernel memory; 0 or -errno */
 void vfs_touch(struct inode *i, int what); /* 1 atime, 2 mtime, 4 ctime: set to now */
 void vfs_changed(struct inode *i);         /* metadata changed: tell the store */
 long fs_syscall(long nr, long a, long b, long c, long d, long e); /* -ENOSYS if not a file system call */
@@ -269,6 +285,22 @@ struct proc {
 };
 extern struct proc procs[NPROC];
 extern struct proc *cur;
+#define ARENA_MAX 8
+extern u32 arena_shift, arena_pairs[NPROC][ARENA_MAX];
+/* The common case of a read or a write of a file in an arena: all of it inside one chunk
+ * that exists, by a process that already has its direct shim to that arena. out 1: arena to
+ * process. Returns 1 when done, 0 to take the general path (arena_read, arena_write), or
+ * -EFAULT. It keeps no state: the chunk and the shim are looked up each time. */
+static inline int arena_one(struct inode *i, u32 off, u32 ubuf, u32 len, int out) {
+  u32 c = off >> arena_shift, o = off & ((1u << arena_shift) - 1);
+  if (o + len > (1u << arena_shift) || c >= i->cap) return 0;
+  u32 r = ((u32 *)(void *)i->data)[1 + c];
+  if (!r) return 0;
+  u32 s = arena_pairs[cur->pid][(r - 1) >> 24];
+  if (!s) return 0;
+  u32 a = (((r - 1) & 0xffffff) << arena_shift) + o;
+  return (out ? ((copy_fn)(usize)(s + 1))(ubuf, a, len) : ((copy_fn)(usize)s)(a, ubuf, len)) ? -EFAULT : 1;
+}
 int copy_from_user(void *kdst, u32 usrc, u32 len);
 int copy_to_user(u32 udst, const void *ksrc, u32 len);
 int str_from_user(char *kdst, u32 usrc, u32 cap);

@@ -58,7 +58,9 @@ mk nb.slow.txt 'not waiting'
 mk never.txt 'never opened'
 mk bad.txt 'the hash in the manifest is wrong'
 [ -f "$F/test/packed.txt" ] || awk 'BEGIN { for (i = 0; i < 2000; i++) printf "line %d of a file sent compressed\n", i }' > "$F/test/packed.txt"
-for t in hello.once retry.flaky both.once.slow nb.slow never packed; do add $T/$t.txt "$F/test/$t.txt" files/test/$t.txt; done
+# large.txt: over 256 KiB, so it moves to an arena once fetched (bin/arenatest.c)
+[ -f "$F/test/large.txt" ] || awk 'BEGIN { for (i = 0; i < 9000; i++) printf "line %d of a large file sent compressed\n", i }' > "$F/test/large.txt"
+for t in hello.once retry.flaky both.once.slow nb.slow never packed large; do add $T/$t.txt "$F/test/$t.txt" files/test/$t.txt; done
 echo "$T/bad.txt $(wc -c < "$F/test/bad.txt" | tr -d ' ') 0000000000000000000000000000000000000000000000000000000000000000 files/test/bad.txt" >> "$tmp"
 echo "$T/missing.txt 100 $(printf x | sha256sum | cut -d' ' -f1) files/test/missing.txt" >> "$tmp"
 

@@ -100,6 +100,29 @@ const ZCOPY = new Uint8Array([
   0x0a, ZCOPY_BODY.length + 2, 0x01, ZCOPY_BODY.length, ...ZCOPY_BODY,
 ]);
 
+// Large files live outside the kernel's memory, in arenas (kernel/arena.c). One of these
+// per arena: it imports the kernel's memory "k" (0)
+// and the arena's memory "a" (1) and exports
+//   r(kdst, asrc, len)  copy arena -> kernel      w(adst, ksrc, len)  copy kernel -> arena
+//   z(adst, len)        zero a range of the arena g(pages) -> old size or -1: grow the arena
+// No range checks: only the kernel calls it, with offsets from its own chunk allocator.
+// Copies between an arena and a process use SHIM itself, with the arena in the place of "k".
+const AMOD_FN = [
+  [0x20, 0x00, 0x20, 0x01, 0x20, 0x02, 0xfc, 0x0a, 0x00, 0x01],     // r: memory.copy k <- a
+  [0x20, 0x00, 0x20, 0x01, 0x20, 0x02, 0xfc, 0x0a, 0x01, 0x00],     // w: memory.copy a <- k
+  [0x20, 0x00, 0x41, 0x00, 0x20, 0x01, 0xfc, 0x0b, 0x01],           // z: memory.fill a
+  [0x20, 0x00, 0x40, 0x01],                                         // g: memory.grow a
+].map((b) => [b.length + 2, 0x00, ...b, 0x0b]);
+const AMOD = new Uint8Array([
+  0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+  0x01, 0x11, 0x03, 0x60, 0x03, 0x7f, 0x7f, 0x7f, 0x00, 0x60, 0x02, 0x7f, 0x7f, 0x00, 0x60, 0x01, 0x7f, 0x01, 0x7f, // types
+  0x02, 0x13, 0x02, 0x01, 0x6b, 0x03, 0x6d, 0x65, 0x6d, 0x02, 0x00, 0x00,             // import k.mem
+  0x01, 0x61, 0x03, 0x6d, 0x65, 0x6d, 0x02, 0x00, 0x00,                               // import a.mem
+  0x03, 0x05, 0x04, 0x00, 0x00, 0x01, 0x02,                                           // functions
+  0x07, 0x11, 0x04, 0x01, 0x72, 0x00, 0x00, 0x01, 0x77, 0x00, 0x01, 0x01, 0x7a, 0x00, 0x02, 0x01, 0x67, 0x00, 0x03, // exports r w z g
+  0x0a, AMOD_FN.reduce((n, f) => n + f.length, 1), 0x04, ...AMOD_FN.flat(),
+]);
+
 export function checkSupport() {
   const missing = [];
   if (typeof WebAssembly !== 'object') missing.push('WebAssembly');
@@ -118,6 +141,57 @@ export function checkSupport() {
 // onSelection(text): text selected in UC.OS, for the computer's primary selection.
 export async function boot({ kernel, initrd, cmdline = '', screen = null, log = () => {}, onIdle = () => {}, onFrame = () => {}, onPointerLock = () => {}, onClipboard = () => {}, onSelection = () => {}, debug = false, extend = null, store = null, storeFlags = 0, sound = {}, net = {}, remote = (url) => fetch(url) }) {
   const dec = new TextDecoder();
+  // Arenas: memories for the contents of large files, made and dropped when the kernel asks.
+  // The Node tools can set the kernel's parameter from the environment: UCOS_ARENA=0 turns
+  // arenas off, UCOS_ARENA=MIN,CHUNK,CAP,MAX,CMIN,GROW,SPARE sets them (kernel/arena.c).
+  const arenaEnv = globalThis.process && globalThis.process.env && globalThis.process.env.UCOS_ARENA;
+  if (arenaEnv && /^[0-9,]+$/.test(arenaEnv)) cmdline = `ucos.arena=${arenaEnv}${cmdline ? ' ' + cmdline : ''}`;
+  const arenas = [];              // index -> { mem, slot, pairs: Map of process -> table slot }
+  const arenaSlots = [], pairSlots = [];
+  function arenaNew(idx, maxPages) {
+    try {
+      const m = new WebAssembly.Memory({ initial: 0, maximum: maxPages });
+      const x = new WebAssembly.Instance(arenaModule, { k: { mem: k.memory }, a: { mem: m } }).exports;
+      const slot = arenaSlots.length ? arenaSlots.pop() : table.grow(4);
+      table.set(slot, x.r); table.set(slot + 1, x.w); table.set(slot + 2, x.z); table.set(slot + 3, x.g);
+      arenas[idx] = { mem: m, slot, pairs: new Map() };
+      return slot;
+    } catch (e) {
+      if (debug) log(`[host] arena ${idx}: ${e && e.message}\n`);
+      return -12;
+    }
+  }
+  // Every reference goes: the table entries, the shims that import the memory, the object itself.
+  function arenaDrop(idx) {
+    const A = arenas[idx];
+    if (!A) return;
+    for (let j = 0; j < 4; j++) table.set(A.slot + j, null);
+    arenaSlots.push(A.slot);
+    for (const s of A.pairs.values()) { table.set(s, null); table.set(s + 1, null); pairSlots.push(s); }
+    arenas[idx] = null;
+  }
+  // A direct shim for one process and one arena, made the first time that process touches it.
+  function arenaPair(idx, pid) {
+    const A = arenas[idx], P = procs.get(pid);
+    if (!A || !P || !P.inst) return -3;
+    try {
+      const x = new WebAssembly.Instance(shimModule, { k: { mem: A.mem }, p: { mem: P.inst.exports.memory } }).exports;
+      const slot = pairSlots.length ? pairSlots.pop() : table.grow(2);
+      table.set(slot, x.i); table.set(slot + 1, x.o);
+      A.pairs.set(P, slot);
+      return slot;
+    } catch { return -12; }
+  }
+  // A process instance is gone (exit, exec, migrate): its direct shims hold its memory and the arenas'.
+  function arenaUnpair(P) {
+    for (const A of arenas) {
+      if (!A) continue;
+      const s = A.pairs.get(P);
+      if (s === undefined) continue;
+      table.set(s, null); table.set(s + 1, null); pairSlots.push(s);
+      A.pairs.delete(P);
+    }
+  }
   let clipParts = null, clipLast = null, selLast = null; // pieces of the text on its way out, the last whole one, the last selection
   // What the device reports, for sysinfo. Browsers that do not say get a 4 GiB default.
   const deviceMemory = ((globalThis.navigator && globalThis.navigator.deviceMemory) || 4) * 2 ** 30;
@@ -152,6 +226,7 @@ export async function boot({ kernel, initrd, cmdline = '', screen = null, log = 
   const shimModule = await WebAssembly.compile(SHIM);
   const trampModule = await WebAssembly.compile(TRAMPOLINE);
   const zcopyModule = await WebAssembly.compile(ZCOPY);
+  const arenaModule = await WebAssembly.compile(AMOD);
   const procs = new Map();        // pid -> { pid, dead, wake, timer, slot }
   const modules = new Map();      // cache of compiled programs
   const freeSlots = [];
@@ -180,6 +255,7 @@ export async function boot({ kernel, initrd, cmdline = '', screen = null, log = 
     epoch: () => Date.now(),
     random() { crypto.getRandomValues(rnd); return rnd[0]; },
     memory: () => deviceMemory,
+    arena_new: arenaNew, arena_drop: arenaDrop, arena_pair: arenaPair,
     fb_dirty() { onFrame(); },
     // /dev/dsp: samples go to the browser's audio thread, or a stand-in (boot/audio.mjs)
     ...audio(() => k, { log, ...sound }),
@@ -226,6 +302,7 @@ export async function boot({ kernel, initrd, cmdline = '', screen = null, log = 
       if (!P) return;
       procs.delete(pid);
       stop(P);
+      arenaUnpair(P);
       freeSlot(P);
       if (procs.size === 0) queueMicrotask(() => { if (procs.size === 0) onIdle(); });
     },
@@ -240,7 +317,7 @@ export async function boot({ kernel, initrd, cmdline = '', screen = null, log = 
     exec(pid, ptr, len, cacheable) {
       const old = procs.get(pid);
       const P = { pid, dead: false, wake: null, timer: 0, slot: undefined };
-      if (old) { P.slot = old.slot; old.slot = undefined; stop(old); }
+      if (old) { P.slot = old.slot; old.slot = undefined; stop(old); arenaUnpair(old); }
       procs.set(pid, P);
       load(P, ptr, len, cacheable);
     },
@@ -301,6 +378,7 @@ export async function boot({ kernel, initrd, cmdline = '', screen = null, log = 
     }
     PP.slot = undefined;
     stop(PP);
+    arenaUnpair(PP);
     procs.set(pid, P);
     queueMicrotask(() => run(P, '__migrate_resume'));
     return 0;

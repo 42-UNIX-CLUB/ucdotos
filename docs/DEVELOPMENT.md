@@ -54,6 +54,10 @@ make B=build-NAME WADS=DIR           # take Doom's data files from DIR (default 
   `dist`. `tools/tests/platform.mjs` (9 checks, needs a running platform and the internet)
   and `tools/tests/browser-platform.mjs` (Chromium on the platform's origin: 14 checks as a
   member, 12 as a signed-in non-member) are not in `make test`.
+- Large files: the Node tools take the kernel's arena setting from `UCOS_ARENA`
+  (ARCHITECTURE.md section 18): `UCOS_ARENA=0` runs with arenas off, and a stress setting
+  with tiny arenas, `UCOS_ARENA=2,4,32768,8,64,2048,50`, makes almost every file use them. Run
+  the suites in all three when you touch files or memory.
 - There is no `clean` target on purpose. Use a new `B=` name. Do not `rm -rf`.
 - The initrd is `rootfs/` plus the programs under `/bin`, as a plain ustar archive.
   The staging directory `root/` is only added to, never emptied: a file you removed from
@@ -129,7 +133,7 @@ parameters: `?scale=1` (one framebuffer pixel per CSS pixel), `?cmdline=init=/bi
 ## 4. Tests
 
 Run the system suites before you say something works: `make B=build-NAME test` runs the
-first nine and fails if any check fails. Counts as of 2026-11-27.
+first ten and fails if any check fails. Counts as of 2026-12-01.
 
 | Suite | Command | Passes at |
 |---|---|---|
@@ -142,6 +146,7 @@ first nine and fails if any check fails. Counts as of 2026-11-27.
 | network | `node tools/run.mjs --build=B --init=/bin/nettest` | `nettest: 89 checks, 0 failed` |
 | router (HTTP path, offline) | `node tools/tests/router-http.mjs --build=B` | `routertest: 24 checks, 0 failed` |
 | platform link (offline) | `node tools/tests/platform-local.mjs --build=B` | `platform-local: 27 checks, 0 failed`: a stand-in platform in Node (proxy, relay token, a Wisp relay with a credit of 4) |
+| large files | `node tools/run.mjs --build=B --init=/bin/arenatest` | `arenatest: 49 checks, 0 failed` with arenas on, 45 with `UCOS_ARENA=0`; `arenatest cap`, run by hand with a small cap (`UCOS_ARENA`), checks what happens when no arena has room |
 | desktop | `node tools/shot.mjs --build=B --script=tools/tests/desktop.mjs` | six screenshots; look at them |
 | browser | `node tools/browser.mjs --build=B --script=tools/tests/browser-desktop.mjs` | four screenshots; look at them |
 
@@ -179,7 +184,8 @@ Component suites:
 | image loader | `tools/tests/vfs-tar.mjs` | `node tools/tests/vfs-tar.mjs --build=B` | 11 checks: links, modes, owners, times from the tar |
 | persistence | `tools/tests/persist.mjs`, `persist-crash.mjs`, `integ-store.mjs`, `browser-persist.mjs` | `node tools/tests/NAME.mjs --build=B` (Node, a store file per run); `browser-persist.mjs` with `browser.mjs` (needs `make dist`) | 11, 10 and 7 checks (2026-11-26); the Chromium one not run with the current tree |
 | file system speed and scaling | `bin/fsbench.c` | `--init=/bin/fsbench` | see PERSISTENCE.md section 7 |
-| fork, vfork, exec, wait in a transformed program | `bin/forktest/` | `node tools/run.mjs --build=B --init=/bin/forktest`; `forktest bench N` times N fork and wait pairs | 17 checks, 0 failed |
+| fork, vfork, exec, wait in a transformed program | `bin/forktest/` | `node tools/run.mjs --build=B --init=/bin/forktest`; `forktest bench N` times N fork and wait pairs | 19 checks, 0 failed (two: a large file across `fork` and after `migrate()`) |
+| large files and the backup calls | `tools/tests/arena-settings.mjs` | `node tools/tests/arena-settings.mjs --build=B` (also with `UCOS_ARENA=0`) | 3 checks |
 | the clone and migrate primitives used directly | `bin/clonetest.c` | `--init=/bin/clonetest --args="MODE"`, MODE one of `basic`, `loop N`, `fill`, `pipe`, `migrate TOTAL_MiB LIVE_MiB`, `bench MiB N`. It prints results, not ok/FAIL lines: `basic` must show the child with `r2=1` and the parent with `r2=7` (the child's exit status); `loop 5` prints `sum 5`; `fill` clones until EAGAIN and reaps all; `pipe` reads the child's 20 bytes and status 5; `migrate` says `state intact` | all five modes as expected (2026-11-26) |
 | font rasterizer | `tools/ttftest.c` (+ `ttftest_ft.c` against FreeType) | native; build line in its header | all fonts, 6,000 mutated fonts clean |
 | Doom | `bin/doom/tests/*.mjs`, `mkimage.sh` | `shot.mjs`; needs the data files in the build (`make WADS=DIR`, or `tools/get-doom-data.sh` first). `mkimage.sh` no longer puts a data file in the image: it arrives as a remote file. `launcher.mjs`, `message.mjs`, `import.mjs` and `browser.mjs` cover the launcher entries, the messages, a dropped file and Chromium | play, demo, window tests pass |
