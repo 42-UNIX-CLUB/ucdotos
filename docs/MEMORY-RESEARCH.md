@@ -82,7 +82,7 @@ Each is a measurement in its own tree. Figures are before / after.
 | Programs holding whole font files | Read fonts per glyph: keep the small tables (34 KB for FiraCode, 88 KB for the fallback), read each outline when it is drawn | Pixels identical over 175,656 renders. Default desktop 28.5 to 24.3 MB of wasm memory, three terminals 41.8 to 34.1 MB. Speed level, except a page of 3,300 different fallback symbols, 5 to 8% slower in Chromium |
 | The 12.9 MB boot image held whole in kernel memory | A lazy image: an index at boot, data on first use, programs compiled by the host from its own copy, unused clean files evicted | Kernel memory (Node): a shell 16.1 to 3.1 MB, the default desktop 22.9 to 13.7 MB. The shell up 25% sooner (Node). Every suite passes in six modes. A failed fetch after boot gives `EIO` or a killed program; no fallback without HTTP ranges |
 | Fonts and image together | The lazy image, per-glyph fonts, and image files filled 16 KiB at a time on read | Default desktop, kernel and processes: 51.5 to 34.3 MB in Node and Chromium (kernel 23.0 to 10.0). 90 suite runs in 10 modes, 0 failed. Costs under Node: the terminal as first process draws 19 to 25% later; the first read of the big font 0.5 to 5.8 ms. In Chromium (busy machine): the terminal's first frame 17.1 / 24.3 ms against 9.0 / 13.0 from a Blob, about 1.9 times; the first read of the big font 31 / 47 ms from a Blob, 138 / 218 over HTTP ranges, against 1.6 / 3.2 |
-| Pixel buffers | The terminal without its own surface, no kernel framebuffer, the keys box without surfaces, the window manager without window copies | The first three: -3.7, -3.7 and -1.6 MB with no speed cost under Node. In Chromium (interim, 10 of 16 rounds): the terminal without its own surface shows no cost; without the kernel framebuffer a typed character costs about a quarter more process CPU (1.29 best, 1.26 median). The window manager without window copies -4.8 MB, but repaint and drag 2.3 to 3.8 times slower and 8 checks failing. All four: -14.0 MB, the page 108.8 to 94.5 MB in Chromium |
+| Pixel buffers | The terminal without its own surface, no kernel framebuffer, the keys box without surfaces, the window manager without window copies | The first three: -3.7, -3.7 and -1.6 MB with no speed cost under Node. In Chromium (16 rounds under the quiet lock): the terminal without its own surface is better, main-thread time per typed character 0.876 / 0.851, no row worse; without the kernel framebuffer, UC.OS's CPU per typed character 1.605 / 1.312, main-thread time per character 1.191 / 1.102 and idle main-thread time 1.160 / 1.072, better on no row. The keys box and window manager rows were measured under Node only. The window manager without window copies -4.8 MB, but repaint and drag 2.3 to 3.8 times slower and 8 checks failing. All four: -14.0 MB, the page 108.8 to 94.5 MB in Chromium |
 
 ## 4. Where the page's memory goes
 
@@ -162,7 +162,99 @@ Open choices these results raise, for the owners:
 - The lazy image, per-glyph fonts and fewer pixel buffers: each trades memory for a cost
   listed in section 3.
 - Several processes in one memory: more processes and no collection at exit, against no
-  protection between them.
+  protection between them (position-independent programs), or against checked loads and
+  stores (section 9).
 
-Not yet written up: a comparison with other Linux-on-wasm projects, and isolated processes
-inside one memory.
+
+## 8. Compared with other systems that run in a page
+
+A comparison only, never a direction: the owners see the other systems as ports, not
+designed for WebAssembly from the ground up. Headless Chromium 158, 7 runs each, best / median, on a
+loaded machine (load 4 to 8 at best, up to 23) without the quiet lock. UC.OS `main` is
+`c1df8c6`; "combined" is `8ec4882` with the memory prototypes, so the two differ by more
+than the prototypes. Kandelo, linux-wasm and tombl/linux are their hosted builds served
+locally, not built from source; v86 runs a 128 MiB Buildroot guest.
+
+The systems are not alike, and the figures must be read with that:
+- UC.OS is a graphical desktop of 9 processes; the others are a terminal on a Linux or
+  Linux-like kernel.
+- UC.OS starts `/bin/true` with `spawn` of a small program of its own; the others `fork` and
+  `exec` BusyBox or coreutils.
+- UC.OS has no `dd`, so its file rows come from a C program, and three of the others have no
+  compiler, so they used `dd`.
+- Kandelo ran smaller loop counts, because its rows did not end in time.
+
+| | UC.OS main | UC.OS combined | Kandelo | linux-wasm | tombl/linux | v86 |
+|---|---|---|---|---|---|---|
+| Cold boot to prompt, ms | 453 / 520 | 471 / 621 | 7,940 / 8,798 | 1,621 / 2,277 | 3,360 / 3,824 | 8,122 / 8,350 |
+| Bytes to prompt, cold, uncompressed | 5.55 MB | 5.89 MB | 9.15 MB | 30.96 MB | 4.77 MB | 12.59 MB |
+| Idle page, Pss MB, median | 87.2 | 62.3 | 180.0 | 310.9 | 322.1 | 180.6 |
+| Wasm memories: count / size MB / resident MB | 13 / 53.5 / 36.2 | 14 / 39.9 / 21.8 | 8 / 64.6 / 24.4 | 4 / 545.0 / 23.9 | 6 / 535.2 / 59.8 | 4 / 150.6 / 57.7 |
+| Workers | 0 | 0 | 3 | 39 | 67 | 1 |
+| Start of `/bin/true`, ms | 0.310 / 0.409 | 0.268 / 0.371 | 226.6 / 256.3 | 41.5 / 46.4 | 31.1 / 34.0 | 10.7 / 11.8 |
+| `getppid`, ns | 14.9 / 16.1 | 13.4 / 15.6 | 99,846 / 103,380 | no compiler | no compiler | no compiler |
+| Pipe, `head` to `wc`, MB/s | 270 / 238 | 294 / 237 | 2.0 / 1.6 | 47.3 / 35.1 | did not return | 12.7 / 10.9 |
+| 32 MiB file in 4 KiB units, write / read ms (best) | 29.6 / 3.7 | 20.6 / 3.8 | 1,329 / 1,053 | 104 / 62 (`dd`) | 168 / 156 (`dd`) | 611 / 173 (`dd`) |
+| Shell arithmetic loop, us per round | 4.73 / 6.17 | 4.25 / 5.52 | 17.8 / 22.3 | 8.29 / 11.2 | 12.4 / 13.0 | 151 / 169 |
+| Compiled loop, ns per round | 2.2 / 2.3 | 2.2 / 2.3 | 2.3 / 2.5 | | | |
+| Kernel module, bytes | 153,594 | 159,183 | 2,959,443 | 29,966,656 | 3,005,206 | emulator 1,994,187 |
+
+Single runs:
+- Processes alive at once: UC.OS reaches 54 sleeping, then its table of 64 is full, with
+  the page at about 90 MB; Kandelo 40 at 1,242 MB, and the 60th fails with "fork: Out of
+  memory" at 1,683 MB; linux-wasm 40 at 2,306 MB, and `vfork` fails between 41 and 80.
+- Five minutes of starting `/bin/true`: UC.OS 604,200 starts, the page at 97 to 103 MB;
+  Kandelo's kernel Worker trapped after about 700; linux-wasm 5,800 starts, the page at 719
+  to 785 MB.
+- `fork`: a subshell costs 120.6 / 139.3 ms on Kandelo, 38.6 / 46.6 on linux-wasm, 3.4 / 3.7
+  on v86. UC.OS's shell runs subshells inside itself, so it has no comparable row; `fork`
+  from C was not run anywhere.
+
+Where UC.OS is behind:
+- A CPU loop without system calls (`awk`) drops the page to 2 frames in 2 s and answers after
+  422 ms; the others' pages are not affected, because their programs run in Workers.
+- Ctrl+C did not end a five-minute shell loop on UC.OS.
+- There is no `dd`.
+- Deleting a 32 MiB file gave nothing back on the `main` measured (before the arenas);
+  Kandelo's page was 40 MB lower 30 s after.
+
+Not run: wasmer.sh and WebVM (hosted only), builds from source, a quiet machine, and most of
+the single-run rows for tombl/linux and v86.
+
+## 9. Isolated processes in one memory
+
+A measurement in a private tree, not on `main`; no design chosen. It differs from the
+"several processes in one memory" row of section 3: programs are not built differently.
+A rewriter in the host (about 400 lines) changes each program when it is loaded: the program
+imports one shared memory, lives in a region of it, and every load and store gets a check.
+The kernel is unchanged. Under Node, 7 or more rounds on a loaded machine, ratios against
+the unchanged path (best, median):
+
+| Mode | Isolation, as tested | Tight loops | Doom timedemo | 2,000 starts | Code size |
+|---|---|---|---|---|---|
+| add (base only) | none: the attacker read and changed the victim's data | 1.06 to 1.25 | no row counts | 0.81, 0.86 | +18.1% |
+| wmask (stores masked) | reads leak, writes contained | 1.10 to 1.52 | 1.16, 1.23 | 3.18, 3.23 | +28.9% |
+| mask | no read or write outside; a wild pointer wraps silently | 1.29 to 1.70 | 1.16, 1.29 | 2.99, 2.95 | +44.7% |
+| trap | no read or write outside; every attempt traps | 1.13 to 2.07 | 1.29, 1.24 | 3.03, 3.17 | +72.7% |
+| mask, small growing regions | as mask | 1.26 to 1.76 | 1.15, 1.19 | no row counts | +33.1% |
+| trap, small growing regions | as trap, exact to the program's size | 1.23 to 2.08 | 1.13, 1.33 | no row counts | +77.2% |
+
+- Isolation is as tested only: 86 checks of the rewriter and an attack script. No fuzzing, no
+  outside review, and Spectre is not addressed. One hole in its parser was found by reading
+  and closed; the rewritten programs were byte for byte the same before and after, for all
+  125 programs in 7 modes, but the suites were not run again with the fixed file.
+- What it gains: one wasm memory for 2,000 starts instead of 2,001, with full collections 21
+  to 29 down to 2 to 5 per round; a region can be reused at once at exit. 960 programs as
+  2 MiB regions of one memory in Chromium, against about 114 with a memory each. In UC.OS the
+  limit stays the kernel's 64 process slots.
+- What it costs: tight loops 1.13 to 2.08 times slower, Doom's timedemo 1.13 to 1.33, code 33
+  to 77% larger. The slow starts in the fixed-region modes come from zeroing 16 MiB at each
+  exit; with small regions they go (in Chromium, 3 rounds: 2,000 starts at 0.67 to 0.83 of
+  the unchanged path, tight loops 1.27 to 2.09). All 125 programs are rewritten in every mode,
+  none refused, in 105 to 164 ms; boot to the shell is 5 to 25 ms later.
+- Suites: the trap modes pass all 9. The mask modes fail one kernel check: a crashing child
+  is not killed, because its wild access is masked.
+- Open: a region has a fixed ceiling (a 32 MiB `malloc` fails in a 16 MiB region; `forktest`
+  16 of 17 with larger sizes); nothing goes back to the system; resident memory with 63
+  sleeping programs is 1.1 GiB in the fixed modes and 215 to 252 MiB with small regions,
+  against 91 MiB today. Firefox and Safari not run.
