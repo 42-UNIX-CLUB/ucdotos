@@ -20,6 +20,7 @@ struct pty {
   u32 out_head, out_len;
   waitq in_wq, out_rq, out_wq;
   int fg_pgid;
+  int session;        /* the session of whoever last set fg_pgid (its shell) */
   int master_open, slave_refs, slave_ever;
 };
 static struct pty ptys[NPTY];
@@ -55,12 +56,19 @@ int tty_sig_leader(struct proc *p, int sig) {
   return 1;
 }
 static void kill_foreground(struct pty *t, int sig) {
+  int got = 0;
   for (int i = 1; i < NPROC; i++) {
     struct proc *p = &procs[i];
     if (p->state != P_RUN || p->pgid != t->fg_pgid) continue;
+    got = 1;
     if (p->sid == p->pid && tty_sig_leader(p, sig)) continue;
     sig_send(p, sig, 0x80, 0, 0);
   }
+  /* Nobody runs in the foreground job: it has ended and its shell has not taken the terminal
+   * back yet. In a loop of programs that end at once nearly every key lands here, so the
+   * shell that last set the foreground job gets its flag, as if it were in the foreground. */
+  struct proc *s = (t->session > 0 && t->session < NPROC) ? &procs[t->session] : NULL;
+  if (!got && s && s->state == P_RUN && s->sid == s->pid) tty_sig_leader(s, sig);
 }
 /* The terminal went away: everything in its session dies, the shell included. */
 static void hangup(struct pty *t) {
@@ -195,7 +203,12 @@ static long tty_ioctl(struct file *f, u32 cmd, u32 arg) {
     int g;
     if (copy_from_user(&g, arg, 4)) return -EFAULT;
     if (g <= 0) return -EINVAL;
-    for (int i = 1; i < NPROC; i++) if (procs[i].state != P_FREE && procs[i].pgid == g) { t->fg_pgid = g; return 0; }
+    for (int i = 1; i < NPROC; i++) if (procs[i].state != P_FREE && procs[i].pgid == g) {
+      /* remembered only while its leader lives: process numbers are used again */
+      struct proc *l = &procs[cur->sid];
+      t->fg_pgid = g; t->session = (l->state == P_RUN && l->pid == cur->sid && l->sid == l->pid) ? cur->sid : 0;
+      return 0;
+    }
     return -ESRCH;
   }
   case 0x540B: t->in_len = 0; t->line_len = 0; return 0; /* TCFLSH */
@@ -304,6 +317,9 @@ struct file *pty_open_slave(struct inode *ino, int flags) {
   t->slave_refs++;
   t->slave_ever = 1;
   return f;
+}
+void tty_pid_gone(int pid) {
+  for (int i = 0; i < NPTY; i++) if (ptys[i].used && ptys[i].session == pid) ptys[i].session = 0;
 }
 void tty_pgrp_gone(int pgid) {
   for (int i = 0; i < NPTY; i++) if (ptys[i].used && ptys[i].fg_pgid == pgid) ptys[i].fg_pgid = 0;

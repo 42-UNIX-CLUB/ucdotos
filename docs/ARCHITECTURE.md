@@ -553,12 +553,19 @@ TIOCGPGRP TIOCSPGRP TIOCGPTN TCFLSH`.
 `ESRCH` otherwise. It does not check that the group is in the caller's session, as
 Linux does.
 
-Ctrl-C (and Ctrl-\\): `SIGINT` (`SIGQUIT`) to every process in the tty's foreground
-group. A session leader whose action for it is the default is not killed: it gets a
-pending flag it reads with `intr()`. That is how a shell survives Ctrl-C and can stop its
-own loops. Ctrl-Z sends `SIGTSTP` when a program set `VSUSP` (off by default; the shell sets
-it for the commands it runs), and never stops a session leader. A pty starts with foreground group 0,
-so whoever starts the shell must `setpgid` the child and `TIOCSPGRP` it (`term` does).
+Ctrl-C (and Ctrl-\\): `SIGINT` (`SIGQUIT`) to every process in the tty's foreground group. A
+session leader whose action for it is the default is not killed: it gets a pending flag it
+reads with `intr()`. That is how a shell survives Ctrl-C and can stop its own loops. The tty
+remembers the session of whoever last set its foreground group (`TIOCSPGRP`): when Ctrl-C
+finds nobody running in the foreground group (the job has already ended and the shell has
+not taken the terminal back yet, which happens on nearly every key in a loop of programs
+that end at once), that session's leader gets the same flag. The tty records the session
+only while its leader is alive, and forgets it when that process is freed (`tty_pid_gone`),
+so a Ctrl-C on a terminal whose shell is gone never reaches another shell that got the same
+number. A leader with its own handler for the signal gets nothing, as before. Ctrl-Z sends
+`SIGTSTP` when a program set `VSUSP` (off by default; the shell sets it for the commands it
+runs), and never stops a session leader. A pty starts with foreground group 0, so whoever
+starts the shell must `setpgid` the child and `TIOCSPGRP` it (`term` does).
 
 Hangup: when the master closes, every process in the foreground job's session gets
 `SIGHUP`, the shell included. When the last slave closes, the master reads end-of-file

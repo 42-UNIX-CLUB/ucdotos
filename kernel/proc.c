@@ -143,6 +143,7 @@ static void proc_free(struct proc *p) {
    * but runs until it next blocks: give it a directory that is never freed, not NULL. */
   p->cwd = vfs_root;
   p->state = P_FREE;
+  tty_pid_gone(p->pid);
   int g = p->pgid;
   for (int i = 1; i < NPROC; i++) if (procs[i].state != P_FREE && procs[i].pgid == g) return;
   tty_pgrp_gone(g);
