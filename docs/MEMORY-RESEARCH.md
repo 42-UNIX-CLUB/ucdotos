@@ -162,9 +162,9 @@ Open choices these results raise, for the owners:
 - The lazy image, per-glyph fonts and fewer pixel buffers: each trades memory for a cost
   listed in section 3.
 - Several processes in one memory: more processes and no collection at exit, against no
-  protection between them.
+  protection between them (position-independent programs), or against checked loads and
+  stores (section 9).
 
-Not yet written up: isolated processes inside one memory.
 
 ## 8. Compared with other systems that run in a page
 
@@ -220,3 +220,41 @@ Where UC.OS is behind:
 
 Not run: wasmer.sh and WebVM (hosted only), builds from source, a quiet machine, and most of
 the single-run rows for tombl/linux and v86.
+
+## 9. Isolated processes in one memory
+
+A measurement in a private tree, not on `main`; no design chosen. It differs from the
+"several processes in one memory" row of section 3: programs are not built differently.
+A rewriter in the host (about 400 lines) changes each program when it is loaded: the program
+imports one shared memory, lives in a region of it, and every load and store gets a check.
+The kernel is unchanged. Under Node, 7 or more rounds on a loaded machine, ratios against
+the unchanged path (best, median):
+
+| Mode | Isolation, as tested | Tight loops | Doom timedemo | 2,000 starts | Code size |
+|---|---|---|---|---|---|
+| add (base only) | none: the attacker read and changed the victim's data | 1.06 to 1.25 | no row counts | 0.81, 0.86 | +18.1% |
+| wmask (stores masked) | reads leak, writes contained | 1.10 to 1.52 | 1.16, 1.23 | 3.18, 3.23 | +28.9% |
+| mask | no read or write outside; a wild pointer wraps silently | 1.29 to 1.70 | 1.16, 1.29 | 2.99, 2.95 | +44.7% |
+| trap | no read or write outside; every attempt traps | 1.13 to 2.07 | 1.29, 1.24 | 3.03, 3.17 | +72.7% |
+| mask, small growing regions | as mask | 1.26 to 1.76 | 1.15, 1.19 | no row counts | +33.1% |
+| trap, small growing regions | as trap, exact to the program's size | 1.23 to 2.08 | 1.13, 1.33 | no row counts | +77.2% |
+
+- Isolation is as tested only: 86 checks of the rewriter and an attack script. No fuzzing, no
+  outside review, and Spectre is not addressed. One hole in its parser was found by reading
+  and closed; the rewritten programs were byte for byte the same before and after, for all
+  125 programs in 7 modes, but the suites were not run again with the fixed file.
+- What it gains: one wasm memory for 2,000 starts instead of 2,001, with full collections 21
+  to 29 down to 2 to 5 per round; a region can be reused at once at exit. 960 programs as
+  2 MiB regions of one memory in Chromium, against about 114 with a memory each. In UC.OS the
+  limit stays the kernel's 64 process slots.
+- What it costs: tight loops 1.13 to 2.08 times slower, Doom's timedemo 1.13 to 1.33, code 33
+  to 77% larger. The slow starts in the fixed-region modes come from zeroing 16 MiB at each
+  exit; with small regions they go (in Chromium, 3 rounds: 2,000 starts at 0.67 to 0.83 of
+  the unchanged path, tight loops 1.27 to 2.09). All 125 programs are rewritten in every mode,
+  none refused, in 105 to 164 ms; boot to the shell is 5 to 25 ms later.
+- Suites: the trap modes pass all 9. The mask modes fail one kernel check: a crashing child
+  is not killed, because its wild access is masked.
+- Open: a region has a fixed ceiling (a 32 MiB `malloc` fails in a 16 MiB region; `forktest`
+  16 of 17 with larger sizes); nothing goes back to the system; resident memory with 63
+  sleeping programs is 1.1 GiB in the fixed modes and 215 to 252 MiB with small regions,
+  against 91 MiB today. Firefox and Safari not run.
