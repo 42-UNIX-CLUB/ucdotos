@@ -164,5 +164,59 @@ Open choices these results raise, for the owners:
 - Several processes in one memory: more processes and no collection at exit, against no
   protection between them.
 
-Not yet written up: a comparison with other Linux-on-wasm projects, and isolated processes
-inside one memory.
+Not yet written up: isolated processes inside one memory.
+
+## 8. Compared with other systems that run in a page
+
+A comparison only, never a direction: the owners see the other systems as ports, not
+designed for WebAssembly from the ground up. Headless Chromium 158, 7 runs each, best / median, on a
+loaded machine (load 4 to 8 at best, up to 23) without the quiet lock. UC.OS `main` is
+`c1df8c6`; "combined" is `8ec4882` with the memory prototypes, so the two differ by more
+than the prototypes. Kandelo, linux-wasm and tombl/linux are their hosted builds served
+locally, not built from source; v86 runs a 128 MiB Buildroot guest.
+
+The systems are not alike, and the figures must be read with that:
+- UC.OS is a graphical desktop of 9 processes; the others are a terminal on a Linux or
+  Linux-like kernel.
+- UC.OS starts `/bin/true` with `spawn` of a small program of its own; the others `fork` and
+  `exec` BusyBox or coreutils.
+- UC.OS has no `dd`, so its file rows come from a C program, and three of the others have no
+  compiler, so they used `dd`.
+- Kandelo ran smaller loop counts, because its rows did not end in time.
+
+| | UC.OS main | UC.OS combined | Kandelo | linux-wasm | tombl/linux | v86 |
+|---|---|---|---|---|---|---|
+| Cold boot to prompt, ms | 453 / 520 | 471 / 621 | 7,940 / 8,798 | 1,621 / 2,277 | 3,360 / 3,824 | 8,122 / 8,350 |
+| Bytes to prompt, cold, uncompressed | 5.55 MB | 5.89 MB | 9.15 MB | 30.96 MB | 4.77 MB | 12.59 MB |
+| Idle page, Pss MB, median | 87.2 | 62.3 | 180.0 | 310.9 | 322.1 | 180.6 |
+| Wasm memories: count / size MB / resident MB | 13 / 53.5 / 36.2 | 14 / 39.9 / 21.8 | 8 / 64.6 / 24.4 | 4 / 545.0 / 23.9 | 6 / 535.2 / 59.8 | 4 / 150.6 / 57.7 |
+| Workers | 0 | 0 | 3 | 39 | 67 | 1 |
+| Start of `/bin/true`, ms | 0.310 / 0.409 | 0.268 / 0.371 | 226.6 / 256.3 | 41.5 / 46.4 | 31.1 / 34.0 | 10.7 / 11.8 |
+| `getppid`, ns | 14.9 / 16.1 | 13.4 / 15.6 | 99,846 / 103,380 | no compiler | no compiler | no compiler |
+| Pipe, `head` to `wc`, MB/s | 270 / 238 | 294 / 237 | 2.0 / 1.6 | 47.3 / 35.1 | did not return | 12.7 / 10.9 |
+| 32 MiB file in 4 KiB units, write / read ms (best) | 29.6 / 3.7 | 20.6 / 3.8 | 1,329 / 1,053 | 104 / 62 (`dd`) | 168 / 156 (`dd`) | 611 / 173 (`dd`) |
+| Shell arithmetic loop, us per round | 4.73 / 6.17 | 4.25 / 5.52 | 17.8 / 22.3 | 8.29 / 11.2 | 12.4 / 13.0 | 151 / 169 |
+| Compiled loop, ns per round | 2.2 / 2.3 | 2.2 / 2.3 | 2.3 / 2.5 | | | |
+| Kernel module, bytes | 153,594 | 159,183 | 2,959,443 | 29,966,656 | 3,005,206 | emulator 1,994,187 |
+
+Single runs:
+- Processes alive at once: UC.OS reaches 54 sleeping, then its table of 64 is full, with
+  the page at about 90 MB; Kandelo 40 at 1,242 MB, and the 60th fails with "fork: Out of
+  memory" at 1,683 MB; linux-wasm 40 at 2,306 MB, and `vfork` fails between 41 and 80.
+- Five minutes of starting `/bin/true`: UC.OS 604,200 starts, the page at 97 to 103 MB;
+  Kandelo's kernel Worker trapped after about 700; linux-wasm 5,800 starts, the page at 719
+  to 785 MB.
+- `fork`: a subshell costs 120.6 / 139.3 ms on Kandelo, 38.6 / 46.6 on linux-wasm, 3.4 / 3.7
+  on v86. UC.OS's shell runs subshells inside itself, so it has no comparable row; `fork`
+  from C was not run anywhere.
+
+Where UC.OS is behind:
+- A CPU loop without system calls (`awk`) drops the page to 2 frames in 2 s and answers after
+  422 ms; the others' pages are not affected, because their programs run in Workers.
+- Ctrl+C did not end a five-minute shell loop on UC.OS.
+- There is no `dd`.
+- Deleting a 32 MiB file gave nothing back on the `main` measured (before the arenas);
+  Kandelo's page was 40 MB lower 30 s after.
+
+Not run: wasmer.sh and WebVM (hosted only), builds from source, a quiet machine, and most of
+the single-run rows for tombl/linux and v86.
