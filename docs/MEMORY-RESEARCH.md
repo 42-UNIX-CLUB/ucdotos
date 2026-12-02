@@ -213,7 +213,8 @@ Single runs:
 Where UC.OS is behind:
 - A CPU loop without system calls (`awk`) drops the page to 2 frames in 2 s and answers after
   422 ms; the others' pages are not affected, because their programs run in Workers.
-- Ctrl+C did not end a five-minute shell loop on UC.OS.
+- Ctrl+C did not end a five-minute shell loop on UC.OS (fixed on `main` since 2026-12-02: one
+  press stops a loop of short programs, ARCHITECTURE.md section 8).
 - There is no `dd`.
 - Deleting a 32 MiB file gave nothing back on the `main` measured (before the arenas);
   Kandelo's page was 40 MB lower 30 s after.
