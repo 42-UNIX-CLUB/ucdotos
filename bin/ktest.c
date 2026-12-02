@@ -66,6 +66,17 @@ static int proc_child(int argc, char **argv) {
     sigaction(SIGUSR1, 0, &a); sigaction(SIGUSR2, 0, &b);
     return a.sa_handler == SIG_DFL && b.sa_handler == SIG_IGN ? 0 : 5;
   }
+  if (!strcmp(m, "pty-leader")) { /* a shell of its own on the terminal that is its stdin, gone at once */
+    int me = getpid();
+    return __syscall0(SYS_setsid) < 0 || __syscall3(SYS_ioctl, 0, TIOCSPGRP, &me) ? 4 : 0;
+  }
+  if (!strcmp(m, "intr-report")) { /* another session's leader: was it told of a Ctrl-C that is not its own? */
+    __syscall0(SYS_setsid);
+    __syscall0(SYS_intr);
+    write(1, "r", 1);
+    usleep(150000);
+    return __syscall0(SYS_intr) == 1 ? 7 : 0;
+  }
   if (!strcmp(m, "ignterm")) { signal(SIGTERM, SIG_IGN); write(1, "r", 1); usleep(100000); return 3; }
   if (!strcmp(m, "eintr") || !strcmp(m, "restart")) { /* blocked in read on stdin when SIGUSR1 comes */
     int restart = m[0] == 'r';
@@ -1336,6 +1347,36 @@ int main(int argc, char **argv) {
     __syscall0(SYS_intr);
     write(ptm, "\x03", 1);
     CHECK("Ctrl-C reaches a foreground shell as a pending interrupt", __syscall0(SYS_intr) == 1 && __syscall0(SYS_intr) == 0);
+    read(ptm, buf, sizeof buf);
+  }
+  { /* Ctrl-C when the foreground job has ended and the shell has not taken the terminal back:
+     * in a loop of short programs nearly every key arrives then. The shell is told. */
+    char *at[] = {"/bin/true", NULL};
+    int job = spawn("/bin/true", at, 0, tmap);
+    int set = job > 0 && __syscall2(SYS_setpgid, job, job) == 0 && __syscall3(SYS_ioctl, pts, TIOCSPGRP, &job) == 0;
+    usleep(100000); /* it has ended; nobody waited for it yet */
+    __syscall0(SYS_intr);
+    write(ptm, "\x03", 1);
+    CHECK("Ctrl-C with the foreground job ended and not waited for: the shell is told", set && __syscall0(SYS_intr) == 1 && __syscall0(SYS_intr) == 0);
+    int fg = -1;
+    CHECK("that job ended by itself", waitpid(job, &status, 0) == job && WIFEXITED(status) && __syscall3(SYS_ioctl, pts, TIOCGPGRP, &fg) == 0 && fg == 0);
+    write(ptm, "\x03", 1);
+    CHECK("Ctrl-C after the job was waited for, before the shell takes the terminal back: the shell is told", __syscall0(SYS_intr) == 1 && __syscall0(SYS_intr) == 0);
+    read(ptm, buf, sizeof buf);
+  }
+  { /* process numbers are used again: a shell that is gone must not leave its number with the
+     * terminal, or a Ctrl-C there would tell whoever has that number now */
+    char *al[] = {"ktest", "child-p-pty-leader", NULL}, *ar[] = {"ktest", "child-p-intr-report", NULL};
+    int rp[2];
+    pipe(rp);
+    int rmap[3] = {0, rp[1], 2};
+    int old = spawn("/bin/ktest", al, 0, tmap), ok = waitpid(old, &status, 0) == old && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    int next = spawn("/bin/ktest", ar, 0, rmap);
+    char c;
+    read(rp[0], &c, 1); /* it is a session leader now, its flag clear */
+    write(ptm, "\x03", 1);
+    CHECK("Ctrl-C on a terminal whose shell is gone does not tell the process that has its number now", ok && next == old && waitpid(next, &status, 0) == next && WEXITSTATUS(status) == 0);
+    close(rp[0]); close(rp[1]);
     read(ptm, buf, sizeof buf);
   }
   close(pts);

@@ -333,5 +333,6 @@ void fb_init(void);
 void input_init(void);
 void pty_init(void);
 void tty_pgrp_gone(int pgid); /* no process is left in this group: no terminal may name it */
+void tty_pid_gone(int pid);   /* this process number is free again: no terminal may name it as its session */
 
 #endif
