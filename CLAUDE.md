@@ -107,7 +107,7 @@ The suites that must stay green (counts as of 2026-12-01):
 |---|---|---|
 | Kernel | `node tools/run.mjs --init=/bin/ktest` | 354 checks, 0 failed; with `--args=users --admin` 62 checks, 0 failed |
 | C library | `node tools/run.mjs --init=/bin/libctest` | 335 checks, 0 failed |
-| Shell and tools | `node tools/run.mjs --init=/bin/sh --input='sh /usr/share/tests/sh-tests.sh\nexit\n'` | 250 passed |
+| Shell and tools | `node tools/run.mjs --init=/bin/sh --input='sh /usr/share/tests/sh-tests.sh\nexit\n'` | 253 passed |
 | Sound | `node tools/tests/audio.mjs` | 37 checks, 0 failed |
 | Network | `node tools/run.mjs --init=/bin/nettest` | 89 checks, 0 failed |
 | Router | `node tools/tests/router-http.mjs` | 24 checks, 0 failed |

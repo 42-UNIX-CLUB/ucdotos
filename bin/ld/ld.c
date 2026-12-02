@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 typedef uint8_t u8;
 typedef uint32_t u32;
@@ -1329,5 +1330,9 @@ int main(int argc, char **argv) {
   if (!f) die("cannot write '%s'", outpath);
   if (fwrite(out.p, 1, out.len, f) != out.len) die("cannot write '%s'", outpath);
   fclose(f);
+  /* a program: it can be run, as far as the umask allows (the file may have been there) */
+  mode_t um = umask(0);
+  umask(um);
+  chmod(outpath, 0777 & ~um);
   return 0;
 }
