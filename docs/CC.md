@@ -45,7 +45,8 @@ bin/cc/
              stdalign.h stdnoreturn.h iso646.h
   tests/     run.sh (vs clang), mix/ (mixed objects), err/ (diagnostics), fuzz.py,
              os.sh and buildall.sh (programs of the tree built by cc), bench/
-bin/ld/ld.c  the linker
+bin/ld/ld.c  the linker; it writes its output as a program, mode 0777 within the umask,
+             also over a file that was already there
 ```
 
 The front end (`pp.c`, `parse.c`) knows nothing about the object format; `gen.c` calls

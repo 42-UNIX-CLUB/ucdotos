@@ -403,6 +403,14 @@ check "trap - PIPE does not make the shell killable by its own writes" "alive" "
 check "exec of a writer: SIGPIPE ends it" "y" "$(sh -c 'exec yes' | head -1)"
 check "a background writer is killed by SIGPIPE too" "y" "$(sh -c '{ yes | head -1; } & wait')"
 
+# a program compiled in the system can be run: the linker marks its output, within the umask
+if which cc >/dev/null && which ld >/dev/null; then
+  printf '#include <stdio.h>\nint main(void) { puts("made here"); return 3; }\n' > made.c
+  check "cc: the program it makes can be run" "made here 3" "$(echo $(cc made.c -o made && ./made; echo $?))"
+  check "cc: the program's mode follows the umask" "-rwx------" "$(umask 077; cc made.c -o made2 && ls -l made2 | cut -c1-10)"
+  check "cc: a file that was there becomes a program too" "made here 3" "$(echo $(: > made3; cc made.c -o made3 && ./made3; echo $?))"
+fi
+
 cd /
 rm -r $T
 echo "sh-tests: $((pass + fail)) checks, $pass passed, $fail failed"
