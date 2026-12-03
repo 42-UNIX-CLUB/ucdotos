@@ -54,6 +54,7 @@ int access(const char *p, int mode) { return __sysret(__syscall3(SYS_faccessat, 
 int ftruncate(int fd, off_t n) { return __sysret(__syscall2(SYS_ftruncate, fd, n)); }
 int isatty(int fd) { struct stat st; return fstat(fd, &st) == 0 && S_ISCHR(st.st_mode); }
 pid_t getpid(void) { return __syscall0(SYS_getpid); }
+pid_t gettid(void) { return __syscall0(SYS_gettid); }
 pid_t getppid(void) { return __syscall0(SYS_getppid); }
 uid_t getuid(void) { return __syscall0(SYS_getuid); }
 pid_t waitpid(pid_t pid, int *status, int options) { return __sysret(__syscall4(SYS_wait4, pid, status, options, 0)); }

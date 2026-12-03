@@ -500,6 +500,7 @@ static void test_posix(void) {
   CHECK("sigprocmask", sigprocmask(SIG_BLOCK, &set, 0) == 0);
   sig_atomic_t flag = 1;
   CHECK("sig_atomic_t", flag == 1);
+  CHECK("gettid is the pid (one thread per process)", gettid() == getpid() && gettid() > 0);
   CHECK("kill(self, 0)", kill(getpid(), 0) == 0);
   CHECK("kill(bad pid) -> ESRCH", kill(9999, SIGTERM) == -1 && errno == ESRCH);
   struct utsname u;

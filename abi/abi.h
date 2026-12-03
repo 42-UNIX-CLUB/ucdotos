@@ -48,6 +48,7 @@ typedef long ssize;
 #define SYS_getpid 172
 #define SYS_getppid 173
 #define SYS_getuid 174
+#define SYS_gettid 178 /* one thread per process: the pid (threads.md); a lookup by task once threads exist */
 #define SYS_sysinfo 179
 #define SYS_socket 198
 #define SYS_bind 200

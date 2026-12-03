@@ -117,7 +117,11 @@ Committed: one commit on `main` (the first), pushed by an owner. Everything afte
   study with working prototypes (shared memory, messages, yield points, the whole OS in a
   Worker) and measurements is in `docs/WORKER-PROCESSES.md`; nothing is integrated, and the
   choice is waiting for the owners.
-- Threads, shared memory. `fork` in the shell and in programs without `USE_FORK`.
+- Threads, shared memory. `fork` in the shell and in programs without `USE_FORK`. A study
+  of thread models with prototypes and measurements (green threads as JSPI stacks, a Worker
+  per thread, hybrids), thread-local storage and setjmp/longjmp is in
+  `docs/syscalls/threads.md` (2026-12-01); no model is integrated, it waits for the owners.
+  `gettid` (178) exists with single-thread semantics (it returns the pid).
 - Networking beyond the machine itself (see the network row above). Sound input
   (recording), a volume control, OPL3 (SOUND.md section 5).
 - Passwords and logins, time zones. FIFOs that can be opened, device nodes made by programs, sparse files.

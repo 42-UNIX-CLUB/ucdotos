@@ -286,6 +286,8 @@ static void proc_checks(void) {
   }
   CHECK("tgkill with a thread id that is not the process: ESRCH; tgkill(pid, pid, 0) works",
         __syscall3(SYS_tgkill, getpid(), getpid() + 1, 0) == -ESRCH && __syscall3(SYS_tgkill, getpid(), getpid(), 0) == 0);
+  CHECK("gettid (178) is the pid with one thread per process, and tgkill accepts it",
+        __syscall0(SYS_gettid) == getpid() && __syscall3(SYS_tgkill, getpid(), __syscall0(SYS_gettid), 0) == 0);
 }
 
 /* ---- file system: links, modes, owners, times, locks, statx, /proc (2026-11-26) ---- */

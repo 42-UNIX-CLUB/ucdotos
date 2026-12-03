@@ -271,6 +271,7 @@ static __attribute__((noinline)) long syscall_slow(long nr, long a, long b, long
   case SYS_dup3: return sys_dup3(a, b, c);
   case SYS_fcntl: return sys_fcntl(a, b, c);
   case SYS_pipe2: return sys_pipe2(a, b);
+  case SYS_gettid: return cur->pid; /* one thread per process; docs/syscalls/threads.md */
   case SYS_sysinfo: return sys_sysinfo(a);
   case SYS_ioctl: { struct file *fl = fd_get(a); return !fl ? -EBADF : fl->ops->ioctl ? fl->ops->ioctl(fl, b, c) : -ENOTTY; }
   case SYS_ppoll: return sys_ppoll(a, b, c);

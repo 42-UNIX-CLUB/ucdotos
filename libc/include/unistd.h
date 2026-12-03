@@ -26,6 +26,7 @@ int access(const char *, int);
 int isatty(int);
 int ftruncate(int, off_t);
 pid_t getpid(void);
+pid_t gettid(void);
 pid_t getppid(void);
 uid_t getuid(void);
 unsigned sleep(unsigned);
