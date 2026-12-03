@@ -24,7 +24,10 @@ struct ui_window {
   int state_replies, replies, reply_status;
   unsigned char *tx;     /* staging buffer for PRESENT rows */
   unsigned txcap;
+  int nosurf;            /* no pixel buffer: the program sends rectangles of its own (ui_present_buf) */
 };
+static int no_surface;
+void ui_no_surface(int on) { no_surface = on; }
 
 static double now_ms(void) {
   struct timespec ts;
@@ -139,6 +142,7 @@ static int pump(ui_window *win, int timeout_ms) {
 }
 
 static int resize_buffer(ui_window *win, int w, int h) {
+  if (win->nosurf) { win->w = w; win->h = h; return 0; }
   if (w == win->w && h == win->h && win->px) return 0;
   /* Free first: the old pixels are not kept, and wasm memory never shrinks, so allocating
    * before freeing would leave both sizes claimed for good. */
@@ -158,7 +162,7 @@ ui_window *ui_open(const char *title, const char *app_id, int w, int h, int role
   if (__syscall3(SYS_connect, fd, &addr, sizeof addr) < 0) { close(fd); return NULL; }
   ui_window *win = calloc(1, sizeof *win);
   if (!win) { close(fd); return NULL; }
-  win->fd = fd; win->role = role;
+  win->fd = fd; win->role = role; win->nosurf = no_surface;
   if (w < 1) w = 1;
   if (h < 1) h = 1;
   struct { struct uip_hello hello; char title[UIP_TITLE_MAX + 1]; } m;
@@ -203,6 +207,15 @@ unsigned int *ui_pixels(ui_window *win) { return win->px; }
 int ui_width(ui_window *win) { return win->w; }
 int ui_height(ui_window *win) { return win->h; }
 int ui_fd(ui_window *win) { return win->fd; }
+
+void ui_present_buf(ui_window *win, const unsigned int *px, int stride, int x, int y, int w, int h) {
+  if (!win || win->dead || !px || x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > win->w || y + h > win->h) return;
+  struct { struct uip_hdr h; struct uip_present p; } m = {
+    {UIP_PRESENT, 0, (unsigned)(sizeof(struct uip_present) + (size_t)w * h * 4)}, {win->w, win->h, x, y, w, h}};
+  if (send_all(win, &m, sizeof m) < 0) return;
+  if (stride == w) { send_all(win, px, (unsigned)w * h * 4); return; }
+  for (int j = 0; j < h; j++) if (send_all(win, px + (size_t)j * stride, (unsigned)w * 4) < 0) return;
+}
 
 void ui_present(ui_window *win, int x, int y, int w, int h) {
   if (!win || win->dead || !win->px) return;

@@ -673,7 +673,10 @@ the router (the test suites run that way, or as init themselves).
 **libui** (`libui/ui.h`, `ui.c`, `uiproto.h`). The client API: `ui_open(title, app_id,
 w, h, role)`, `ui_pixels`, `ui_width`, `ui_height`, `ui_present(x, y, w, h)`, `ui_fd`,
 `ui_poll_event`, `ui_wait_event`, `ui_set_title`, `ui_wm_state`, `ui_wm_command`,
-`ui_close`. Events: key down/up (Linux key code + modifier bits), text (code point),
+`ui_close`. A program that keeps no picture of its window calls `ui_no_surface(1)` before
+`ui_open`: its windows get no pixel buffer (`ui_pixels` is NULL), and it sends rectangles
+from a buffer of its own with `ui_present_buf(win, px, stride, x, y, w, h)`, as the same
+`PRESENT` message. Events: key down/up (Linux key code + modifier bits), text (code point),
 mouse move/down/up, wheel, resize, focus, blur, close, wm-state, zoom (the user asked for
 bigger, smaller or normal content: `wheel` is +1, -1 or 0; a client with no use for it
 ignores it; the terminal changes its font size by 2 px per step, between 8 and 72 px).
@@ -828,7 +831,9 @@ allocates nothing as you move.
 file in `/bin`.
 
 **term** (`bin/term/`): `vt.c` (escape parser and screen model, VT500 state machine,
-5000 lines of scrollback), `render.c` (draws changed cells into a surface), `keys.c`
+5000 lines of scrollback), `render.c` (draws changed cells; in a window it keeps no
+picture of the window: it draws one text row at a time into a buffer one row high and sends
+each row to the window manager, while on the bare framebuffer it draws in place), `keys.c`
 (key presses to xterm sequences), `be_ui.c` (window back end), `be_fb.c` (bare
 framebuffer back end, `term --fb`), `main.c`. Options: `--fb`, `--fullscreen` (opens with
 the full-screen role; Mod+f toggles it off), `-e cmd args`, `-T title`, `--font-size N`,

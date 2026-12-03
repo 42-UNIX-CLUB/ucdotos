@@ -586,7 +586,8 @@ static void draw(void) {
   double t0 = now_ms();
   render_rect d;
   sel_sync();
-  if (render_draw(&T.r, T.t, &T.be->surf, T.be->focused, &d)) T.be->present(T.be, d);
+  if (T.be->band) render_draw_band(&T.r, T.t, T.be->w, T.be->h, T.be->focused, T.be->emit, T.be);
+  else if (render_draw(&T.r, T.t, &T.be->surf, T.be->focused, &d)) T.be->present(T.be, d);
   if (T.t->title_changed && !T.title_fixed) { T.be->set_title(T.be, T.t->title); }
   T.t->title_changed = 0;
   double dt = now_ms() - t0;

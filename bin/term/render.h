@@ -28,6 +28,8 @@ typedef struct {
    * the first time a glyph is missing from the regular font. May return NULL. */
   const ttf_font *(*load_fallback)(void);
   int cursor_default;       /* DECSCUSR style used while the program has not set one (0 = block) */
+  unsigned *band;           /* one text row of pixels, band_w x ch (render_draw_band) */
+  int band_w, band_h;
 } render;
 
 int render_init(render *r, const ttf_font *reg, const ttf_font *bold, const ttf_font *fallback, float px);
@@ -44,5 +46,11 @@ void render_invalidate(render *r);
 int render_draw(render *r, vt *t, gfx_surface *s, int focused, render_rect *damage);
 /* libgfx colour of a vt colour (fg_default/bg_default for VT_DEFAULT) */
 unsigned render_color(const render *r, uint32_t c, unsigned def);
+
+/* Draw without a picture of the whole window: one text row at a time is drawn into a band
+ * of W x ch pixels and handed to emit() as rectangles (px points at the rectangle's first
+ * pixel). Draws what changed since the last call; returns 1 if anything was sent. */
+typedef void (*render_emit)(void *ctx, const unsigned *px, int stride, int x, int y, int w, int h);
+int render_draw_band(render *r, vt *t, int W, int H, int focused, render_emit emit, void *ctx);
 
 #endif

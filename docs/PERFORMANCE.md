@@ -477,6 +477,25 @@ kernel keeps the initrd (7.6 MiB then, 9.8 MiB on `35050ca`; 5.5 MiB of it fonts
 framebuffer (3.6 MiB) and two socket buffers for each window, 512 KiB each then (since
 2026-12-01 they start at 4 KiB and grow as needed).
 
+**The terminal without a picture of its window (2026-12-02).** The terminal in a window
+draws one text row at a time and keeps no full picture (ARCHITECTURE.md section 11).
+Chromium, 16 rounds under the quiet lock, ratio of best and median against before (control
+in brackets):
+
+| | before | after |
+|---|---|---|
+| the first terminal's memory | 18,880 KiB | 0.824 / 0.824 (1.000 / 1.000) |
+| four terminals' memory | 30,784 KiB | 0.788 / 0.788 (1.000 / 1.000) |
+| `seq 1 20000`, wall time | 32.0 ms | 0.938 / 0.880 (0.969 / 0.977) |
+| `seq 1 20000`, main-thread time | 22.2 ms | 0.883 / 0.855 (0.958 / 0.904) |
+
+Those four rows pass the rule, all better. Within the rule: idle main-thread time, main-thread
+time per typed character (noisy: its control moved 1.550 / 1.097), a screenful of output, and
+the page's memory, 0.981 / 0.961 with one terminal (90.2 MB before) and 0.961 / 0.944 with four
+(103 MB). No row is worse. The page's memory falls less than the terminals' (1.7 MB with one
+terminal and 4.3 MB with four, against 3.3 and 6.5 MB): part of what was saved had been
+reserved and never touched. Resizing was not measured.
+
 **Socket buffers that grow (2026-12-01).** A unix socket connection's receive buffers used
 to be 512 KiB per side from `connect`; now they start at 4 KiB and double as bytes queue up,
 to the same limit. Kernel memory in Chromium, one run each: 18.6 MiB at boot against 21.6

@@ -26,7 +26,7 @@ int render_init(render *r, const ttf_font *reg, const ttf_font *bold, const ttf_
 
 void render_free(render *r) {
   for (int i = 0; i < 3; i++) if (r->cache[i]) ttf_cache_free(r->cache[i]);
-  free(r->shadow); free(r->missing);
+  free(r->shadow); free(r->missing); free(r->band);
   memset(r, 0, sizeof *r);
 }
 
@@ -189,4 +189,79 @@ int render_draw(render *r, vt *t, gfx_surface *s, int focused, render_rect *dmg)
   if (dmg->x1 <= dmg->x0) { dmg->x0 = dmg->y0 = dmg->x1 = dmg->y1 = 0; return 0; }
   if (full) *dmg = (render_rect){0, 0, s->w, s->h};
   return 1;
+}
+
+/* ---------- drawing in bands (see render.h) ---------- */
+static int band_ready(render *r, int W) {
+  if (r->band && r->band_w == W && r->band_h == r->ch) return 1;
+  free(r->band); /* first: wasm memory never shrinks */
+  r->band = malloc((size_t)W * (size_t)r->ch * 4);
+  r->band_w = W; r->band_h = r->ch;
+  return r->band != NULL;
+}
+/* Rows [ya, yb) and columns [xa, xb) of the window, all of them background. */
+static void band_blank(render *r, int xa, int xb, int ya, int yb, render_emit emit, void *ctx) {
+  if (xb <= xa || yb <= ya) return;
+  int n = r->ch < yb - ya ? r->ch : yb - ya;
+  for (int j = 0; j < n; j++) for (int x = xa; x < xb; x++) r->band[(size_t)j * r->band_w + x] = r->bg;
+  for (int y = ya; y < yb; y += r->ch) emit(ctx, r->band + xa, r->band_w, xa, y, xb - xa, yb - y < r->ch ? yb - y : r->ch);
+}
+/* Text row y: window columns [xa, xb) drawn from the shadow, then emitted. */
+static void band_row(render *r, int y, int xa, int xb, render_emit emit, void *ctx) {
+  gfx_surface s;
+  gfx_init(&s, r->band, r->band_w, r->ch, r->band_w);
+  int gx1 = r->pad_x + r->cols * r->cw;
+  if (xa < r->pad_x || xb > gx1) gfx_fill_rect(&s, xa, 0, xb - xa, r->ch, r->bg); /* the padding beside the grid */
+  int c0 = (xa - r->pad_x) / r->cw, c1 = (xb - r->pad_x + r->cw - 1) / r->cw;
+  if (xa < r->pad_x) c0 = 0;
+  if (c1 > r->cols) c1 = r->cols;
+  const vt_cell *sh = r->shadow + (size_t)y * (size_t)r->cols;
+  for (int x = c0; x < c1; x++) draw_cell(r, &s, r->pad_x + x * r->cw, 0, sh[x], sh[x].pad & 0xff);
+  emit(ctx, r->band + xa, r->band_w, xa, r->pad_y + y * r->ch, xb - xa, r->ch);
+}
+int render_draw_band(render *r, vt *t, int W, int H, int focused, render_emit emit, void *ctx) {
+  int cols = t->cols, rows = t->rows;
+  if (!r->shadow || r->cols != cols || r->rows != rows) {
+    free(r->shadow);
+    r->shadow = malloc(sizeof(vt_cell) * (size_t)cols * (size_t)rows);
+    if (!r->shadow) return 0;
+    r->cols = cols; r->rows = rows; r->full = 1;
+  }
+  if (!band_ready(r, W)) return 0;
+  int full = r->full, any = 0;
+  int cx = -1, cy = -1, cmark = 0;
+  if (vt_cursor_in_view(t)) {
+    cx = t->x; cy = t->y;
+    int st = t->cursor_style ? t->cursor_style : r->cursor_default;
+    cmark = 1 + (focused ? 8 : 0) + (st >= 0 && st <= 6 ? st : 0);
+  }
+  vt_cell blank = {' ', VT_DEFAULT, VT_DEFAULT, 0, 0};
+  if (full) band_blank(r, 0, W, 0, r->pad_y, emit, ctx);
+  for (int y = 0; y < rows; y++) {
+    vt_cell *sh = r->shadow + (size_t)y * (size_t)cols;
+    int row_has_cursor = y == cy;
+    if (!full && !t->all_dirty && !t->dirty[y] && !row_has_cursor) {
+      int k;
+      for (k = 0; k < cols; k++) if (sh[k].pad) break;
+      if (k == cols) continue;
+    }
+    t->dirty[y] = 0;
+    int w, lo = cols, hi = -1;
+    const vt_cell *src = vt_view_row(t, y, &w);
+    for (int x = 0; x < cols; x++) {
+      vt_cell c = (src && x < w) ? src[x] : blank;
+      c.pad = (uint16_t)(((y == cy && x == cx) ? cmark : 0) | (selected(r, x, y) ? PAD_SEL : 0));
+      if (!full && !memcmp(&c, &sh[x], sizeof c)) continue;
+      sh[x] = c;
+      if (x < lo) lo = x;
+      hi = x;
+    }
+    if (full) band_row(r, y, 0, W, emit, ctx);
+    else if (hi >= lo) band_row(r, y, r->pad_x + lo * r->cw, r->pad_x + (hi + 1) * r->cw, emit, ctx);
+    if (full || hi >= lo) any = 1;
+  }
+  if (full) band_blank(r, 0, W, r->pad_y + rows * r->ch, H, emit, ctx);
+  t->all_dirty = 0;
+  r->full = 0;
+  return any;
 }
