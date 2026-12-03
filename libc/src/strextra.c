@@ -58,7 +58,8 @@ char *strsignal(int sig) {
     "Profiling timer expired", "Window changed", "I/O possible", "Power failure", "Bad system call"};
   static char buf[32];
   if (sig > 0 && sig < (int)(sizeof names / sizeof *names)) return (char *)names[sig];
-  snprintf(buf, sizeof buf, "Unknown signal %d", sig);
+  if (sig >= 32 && sig <= 64) snprintf(buf, sizeof buf, "Real-time signal %d", sig - 32); /* glibc's words and numbering */
+  else snprintf(buf, sizeof buf, "Unknown signal %d", sig);
   return buf;
 }
 void bzero(void *p, size_t n) { memset(p, 0, n); }

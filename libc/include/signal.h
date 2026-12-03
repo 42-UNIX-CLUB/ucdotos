@@ -65,7 +65,63 @@ typedef void (*sighandler_t)(int);
 #define SIG_BLOCK 0
 #define SIG_UNBLOCK 1
 #define SIG_SETMASK 2
-typedef struct { int si_signo, si_errno, si_code; pid_t si_pid; uid_t si_uid; int si_status; void *si_addr; } siginfo_t;
+/* real-time signals: the kernel queues 32 to 64; 32 and 33 are left free for a thread
+ * library, as glibc does */
+#define SIGRTMIN 34
+#define SIGRTMAX 64
+#ifndef _UCOS_SIGEVENT /* union sigval and struct sigevent: <time.h> needs them too (POSIX) */
+#define _UCOS_SIGEVENT
+union sigval { int sival_int; void *sival_ptr; };
+struct sigevent {
+  int sigev_notify;
+  int sigev_signo;
+  union sigval sigev_value;
+  void (*sigev_notify_function)(union sigval);
+  void *sigev_notify_attributes;
+  int _pad[11];
+};
+#define SIGEV_SIGNAL 0
+#define SIGEV_NONE 1
+#define SIGEV_THREAD 2
+#endif
+/* Linux's siginfo_t on a 32-bit machine (128 bytes) */
+typedef struct {
+  int si_signo, si_errno, si_code;
+  union {
+    int _pad[29];
+    struct { pid_t pid; uid_t uid; union sigval value; } _rt;        /* kill, sigqueue */
+    struct { pid_t pid; uid_t uid; int status; long utime, stime; } _chld;
+    struct { int tid, overrun; union sigval value; } _timer;
+    struct { void *addr; } _fault;
+    struct { long band; int fd; } _poll;
+  } _sifields;
+} siginfo_t;
+#define si_pid _sifields._rt.pid
+#define si_uid _sifields._rt.uid
+#define si_value _sifields._rt.value
+#define si_int _sifields._rt.value.sival_int
+#define si_ptr _sifields._rt.value.sival_ptr
+#define si_status _sifields._chld.status
+#define si_utime _sifields._chld.utime
+#define si_stime _sifields._chld.stime
+#define si_timerid _sifields._timer.tid
+#define si_overrun _sifields._timer.overrun
+#define si_addr _sifields._fault.addr
+#define si_band _sifields._poll.band
+#define si_fd _sifields._poll.fd
+/* Linux's stack_t; SS_ONSTACK, SS_DISABLE, MINSIGSTKSZ and SIGSTKSZ come from abi.h */
+typedef struct { void *ss_sp; int ss_flags; size_t ss_size; } stack_t;
+/* The third argument of an SA_SIGINFO handler. There are no machine registers to show on
+ * WebAssembly, so uc_mcontext is empty. uc_sigmask is the mask the handler interrupted;
+ * a change to it is the mask the program gets back when the handler returns. */
+typedef struct { unsigned long __unused[4]; } mcontext_t;
+typedef struct ucontext_t {
+  unsigned long uc_flags;
+  struct ucontext_t *uc_link;
+  stack_t uc_stack;
+  sigset_t uc_sigmask;
+  mcontext_t uc_mcontext;
+} ucontext_t;
 struct sigaction {
   union { sighandler_t sa_handler; void (*sa_sigaction)(int, siginfo_t *, void *); };
   sigset_t sa_mask;
@@ -87,11 +143,55 @@ int sigsuspend(const sigset_t *);
 int killpg(pid_t, int);
 int pause(void);
 int siginterrupt(int, int);
-#define SI_USER 0
-#define SI_KERNEL 0x80
+struct timespec;
+int sigtimedwait(const sigset_t *, siginfo_t *, const struct timespec *);
+int sigwaitinfo(const sigset_t *, siginfo_t *);
+int sigwait(const sigset_t *, int *);
+int sigqueue(pid_t, int, union sigval);
+int sigaltstack(const stack_t *, stack_t *);
+void psignal(int, const char *);
+void psiginfo(const siginfo_t *, const char *);
+int sighold(int);
+int sigrelse(int);
+int sigignore(int);
+int sigpause(int);
+int sigisemptyset(const sigset_t *);
+int sigandset(sigset_t *, const sigset_t *, const sigset_t *);
+int sigorset(sigset_t *, const sigset_t *, const sigset_t *);
+/* si_code values. SI_USER, SI_KERNEL, SI_QUEUE, SI_TIMER and the other SI_ come from abi.h */
+#define ILL_ILLOPC 1
+#define ILL_ILLOPN 2
+#define ILL_ILLADR 3
+#define ILL_ILLTRP 4
+#define ILL_PRVOPC 5
+#define ILL_PRVREG 6
+#define ILL_COPROC 7
+#define ILL_BADSTK 8
+#define FPE_INTDIV 1
+#define FPE_INTOVF 2
+#define FPE_FLTDIV 3
+#define FPE_FLTOVF 4
+#define FPE_FLTUND 5
+#define FPE_FLTRES 6
+#define FPE_FLTINV 7
+#define FPE_FLTSUB 8
+#define SEGV_MAPERR 1
+#define SEGV_ACCERR 2
+#define BUS_ADRALN 1
+#define BUS_ADRERR 2
+#define BUS_OBJERR 3
+#define TRAP_BRKPT 1
+#define TRAP_TRACE 2
+#define POLL_IN 1
+#define POLL_OUT 2
+#define POLL_MSG 3
+#define POLL_ERR 4
+#define POLL_PRI 5
+#define POLL_HUP 6
 #define CLD_EXITED 1
 #define CLD_KILLED 2
 #define CLD_DUMPED 3
 #define CLD_STOPPED 5
 #define CLD_CONTINUED 6
+#define CLD_TRAPPED 4
 #endif

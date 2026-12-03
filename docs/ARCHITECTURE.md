@@ -288,26 +288,36 @@ The host tells the kernel how long a process ran each time it parks
   -pgid, and `WNOHANG`; other option bits are ignored and `rusage` is not filled.
   Status encoding as on Linux: `(code & 0xff) << 8` for an exit, the signal number for a
   kill or crash.
-- **Signals** (`kernel/signal.c`, `libc/src/signal.c`). Nothing can interrupt running
-  WebAssembly, so a signal reaches a program only when it enters the kernel. Default
-  actions (terminate, stop, continue, ignore) happen in the kernel at once, when the
-  signal is sent, unless it is blocked. A signal with a handler is made pending and the
-  target is "kicked": its system call counter is moved so that its next call takes the
-  out-of-line time-slice check, which sees the kick. The hot path of `syscall_pid` is
-  unchanged. That call (or a blocking call, from `block()`) returns `-ERESTARTSYS` with
-  "do not wait"; the libc's wrapper asks for the signal with the private call `sigtake`
-  (521), runs the handler on the program's own stack, restores the mask and makes the call
-  again. A call that was blocked when the signal came then fails with `EINTR`, unless every
-  handler that ran had `SA_RESTART` (and the call is not a sleep). A loop with no system
-  call never sees a signal.
-  Calls: `rt_sigaction`, `rt_sigprocmask`, `rt_sigpending`, `rt_sigsuspend`, `kill`
+- **Signals** (`kernel/signal.c`, `libc/src/signal.c`; full detail in
+  `docs/syscalls/signals.md`). Nothing can interrupt running WebAssembly, so a signal
+  reaches a program only when it enters the kernel. Unblocked signals with a default
+  action (terminate, stop, continue, ignore) act in the kernel at once, when sent. A
+  blocked signal stays pending whatever its action (as Linux). Standard signals (1 to 31)
+  are not queued (the first one's siginfo is kept); real-time signals (32 to 64) queue,
+  one kernel heap block each, charged to the receiver's real uid (`SIGQ_USER`, 1024 per
+  user). A signal with a handler makes its target "kicked": its system call counter is moved
+  so that its next call takes the out-of-line time-slice check, which sees the kick. The hot
+  path of `syscall_pid` is unchanged. That call (or a blocking call, from `block()`)
+  returns `-ERESTARTSYS` with "do not wait"; the libc's slow path runs `deliver()`, which
+  takes signals with the private call `sigtake` (521) and runs each handler on the
+  program's own stack (or its alternate stack, `SA_ONSTACK`). After a handler, the next
+  `sigtake` restores the mask that handler found, then picks the next signal (Linux's
+  order). The first `sigtake` of a delivery hands the libc whether a blocking call was cut
+  short, and its deadline; the libc decides EINTR (a handler without `SA_RESTART` ran, or
+  the call never restarts: sleeps, `ppoll`, `sigtimedwait`, `sigsuspend`) and the wrapper
+  returns `-EINTR`, or the call is made again with its deadline given back. A delivery
+  nested inside a handler keeps its own state. A loop with no system call never sees a
+  signal.
+  Calls: `rt_sigaction`, `rt_sigprocmask`, `rt_sigpending`, `rt_sigsuspend`,
+  `rt_sigtimedwait`, `rt_sigqueueinfo`, `rt_tgsigqueueinfo`, `sigaltstack`, `kill`
   (pid > 0, 0 for the caller's group, -1 for everyone but init and the caller, < -1 for a
-  group), `tgkill`, `setitimer`/`getitimer` (`ITIMER_REAL` only, checked when the process
-  blocks and at the time-slice check, so a pure compute loop never sees it). A child's exit
+  group), `tgkill` and `tkill` (one thread per process: tid is the pid), `setitimer`/`getitimer` (`ITIMER_REAL` only, checked when the process
+  blocks and at the time-slice check, so a pure compute loop never sees it). `rt_sigreturn`
+  answers ENOSYS: handlers return normally. A child's exit
   sends `SIGCHLD` to its parent (with `SA_NOCLDWAIT` or an ignored `SIGCHLD` the child is
   freed at once). Stopped processes (`SIGSTOP`, `SIGTSTP`) are reported by `wait4` with
   `WUNTRACED`, continued ones with `WCONTINUED`. execve resets handlers to the default and
-  keeps ignored signals, the mask and pending signals.
+  keeps ignored signals, the mask and pending signals; it drops the alternate stack.
 - **Job control**: `setpgid`, `getpgid`, `setsid`, the tty's foreground group (section 8),
   stop and continue. When the last process of a group is freed, any terminal whose
   foreground group it was forgets it (foreground group 0). The kernel does not generate

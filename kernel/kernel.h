@@ -232,6 +232,8 @@ struct file *hostnet_open(struct inode *ino, int flags);
 typedef int (*copy_fn)(u32 dst, u32 src, u32 len); /* 0, or -EFAULT when the process-side range is not in its memory */
 typedef u32 (*size_fn)(void);
 enum { P_FREE, P_RUN, P_ZOMBIE };
+/* one signal's siginfo: si_code and the first three words of Linux's union (struct k_siginfo w[0..2]) */
+struct ksig { s32 code; u32 w[3]; };
 struct proc {
   int state, pid, ppid, exit_code;
   int pgid, sid; /* process group and session, for terminal job control */
@@ -255,13 +257,17 @@ struct proc {
   /* fork, exec and signals (kernel/fork.c, kernel/signal.c) */
   u64 sig_pending, sig_blocked, sig_saved_mask; /* bit n-1 = signal n; saved_mask: rt_sigsuspend */
   struct k_sigaction sa[65];
-  s32 sig_pid[65], sig_code[65], sig_status[65]; /* who sent each pending signal, for siginfo */
+  struct ksig sig_info[SIGRT_FIRST - 1]; /* siginfo of each pending standard signal (1 to 31) */
+  struct sigq *sigq_head, *sigq_tail; /* this process's queued real-time signals (kernel/signal.c) */
+  u64 sigwait_set;    /* rt_sigtimedwait is waiting for these */
+  u32 left_uaddr;     /* the waiting call's struct timespec for the time it had left, written if it ends with EINTR */
+  u32 ss_sp, ss_size; s32 ss_flags; /* sigaltstack; ss_size 0 = none */
   u32 kick_skew;      /* added to nsys to reach the next slow-path check; taken back there */
   long kick_ret;      /* what the kicked system call returns instead of running */
   u8 sig_kick;        /* check signals at the next system call entry */
   u8 stopped, stop_sig, wait_report; /* job control; wait_report: 1 stop, 2 continue not yet reported */
   u8 blk_signal, blk_norestart; /* a blocked call was interrupted by a signal; it never restarts */
-  u8 in_delivery, want_eintr, eintr_next, in_sigsuspend;
+  u8 in_delivery, in_sigsuspend; /* in_delivery: a call about to block was cut short, for the next SIGTAKE_FIRST */
   double alarm_at, alarm_ival; /* ITIMER_REAL, host clock in ms; 0 = off */
 };
 extern struct proc procs[NPROC];
@@ -286,6 +292,16 @@ int pid_alloc(void);
 long block_raw(double timeout_ms); /* block() without the signal check (time slicing, stopped processes) */
 long block_nr(double timeout_ms); /* like block(), but a signal handler makes the call fail with EINTR even with SA_RESTART */
 void sig_send(struct proc *p, int sig, int code, int from_pid, int status);
+int sig_send_info(struct proc *p, int sig, const struct ksig *info); /* 0, or -EAGAIN: the real-time queue is full */
+void sig_flush(struct proc *p);   /* drop every pending signal (the process ended) */
+extern void (*sig_hook_interrupted)(struct proc *p); /* time: set to time_sleep_interrupted at kernel start */
+extern void (*sig_hook_eintr[2])(struct proc *p);   /* [0] time: time_sleep_eintr; [1] ipc: ipc_call_ended */
+extern void (*sig_on_dequeue)(struct proc *p, int sig, struct ksig *info); /* set by POSIX timers: sees each SI_TIMER signal as it is taken */
+int sig_dequeue(struct proc *p, u64 mask, struct k_siginfo *out); /* take the lowest pending signal in mask: its number, or 0 */
+u64 sig_pending_set(struct proc *p); /* every pending signal, standard and queued real-time, bit n-1 = signal n */
+long sig_mask_begin(u64 set);     /* a call with a temporary mask (sigsuspend, ppoll, pselect6): first entry; 0 or -ERESTARTSYS */
+void sig_mask_end(void);          /* ...and its normal return; an EINTR return puts the mask back by itself */
+void sig_left_write(u32 uts, double deadline); /* write the time left until deadline to a user struct timespec */
 void sig_kick(struct proc *p);    /* make p check its signals at its next system call */
 int sig_kicked(long nr);          /* at a system call entry: 1 = return cur->kick_ret instead of running the call */
 long sig_interrupt(int norestart); /* from block(): -ERESTARTSYS without waiting, so the libc runs handlers; 0 = no signal */

@@ -71,7 +71,7 @@ make B=build-NAME WADS=DIR           # take Doom's data files from DIR (default 
 | `bin/NAME/USE_ARC` | optional empty file: also link `libarc.a` (compression, tar, ar, checksums; `libarc/arc.h`) |
 | `bin/NAME/ALIASES` | optional: more names, one per line, under which the same program is copied into `/bin` (there are no links in the file system yet). The program looks at `argv[0]`. `bin/gzip/ALIASES` gives `gunzip`, `zcat`, `xz`, `xzcat`, ... |
 | `bin/NAME/USE_CLIP` | optional empty file: also link `libclip.a` (the clipboard client) |
-| `bin/NAME/USE_FORK` | optional empty file: run the stack transform (`tools/wasmfork.c`) after linking, so `fork()` works in that program (ARCHITECTURE.md section 5). Only `bin/forktest/` has it. A unified diff does not carry an empty new file: add it by hand when you move a patch |
+| `bin/NAME/USE_FORK` | optional empty file: run the stack transform (`tools/wasmfork.c`) after linking, so `fork()` works in that program (ARCHITECTURE.md section 5). `bin/forktest/` and `bin/sigbenchf/` (the signal benchmark through the transform) have it. A unified diff does not carry an empty new file: add it by hand when you move a patch |
 
 `main` may be `main(void)`, `main(int, char **)` or `main(int, char **, char **)`.
 The link tries `crt0_2.o` first and falls back to `crt0_3.o`.
@@ -135,6 +135,7 @@ first nine and fails if any check fails. Counts as of 2026-11-27.
 |---|---|---|
 | kernel | `node tools/run.mjs --build=B --init=/bin/ktest` | `ktest: 344 checks, 0 failed` |
 | kernel, in a session entitled to administration | `node tools/run.mjs --build=B --init=/bin/ktest --args=users --admin` | `ktest: 61 checks, 0 failed` |
+| signals | `node tools/run.mjs --build=B --init=/bin/sigtest` | `sigtest: 65 checks, 0 failed` |
 | C library | `node tools/run.mjs --build=B --init=/bin/libctest` | `libctest: 335 checks, 0 failed` |
 | shell and tools | `node tools/run.mjs --build=B --init=/bin/sh --input='sh /usr/share/tests/sh-tests.sh\nexit\n'` | `sh-tests: 250 checks, 250 passed, 0 failed` |
 | .uconf parser | `node tools/run.mjs --build=B --init=/bin/uconftest` (part of `make test`); natively: `cc -Ilibuconf bin/uconftest.c libuconf/uconf.c` | `uconftest: 66 checks, 0 failed` |
@@ -151,6 +152,8 @@ The network and router suites are also in the image as `~/net-tests.sh` (see NET
 Component suites:
 
 | Component | Where | How | Last reported |
+| signal fuzzer | `bin/sigtest.c` | `node tools/run.mjs --build=B --init=/bin/sigtest --args="fuzz SEED CALLS [WORKERS]"`: random signal calls, then the kernel heap and the real-time quota must be whole | seeds 21, 22, 24, 31, 32, 33 at 200,000 calls pass (2026-12-01) |
+| signal benchmark | `bin/sigbench/`, `bin/sigbenchf/` | `node tools/run.mjs --build=B --init=/bin/sigbench`: loop checks a compiler pass could add, delivery costs; `sigbenchf` is the same through the fork transform | numbers in `docs/syscalls/signals.md` section 4 and 5 |
 | kernel fuzzer | `bin/kfuzz.c` | `node tools/run.mjs --build=B --init=/bin/kfuzz --args="regress"` replays the kept seeds, then runs ktest; `--args="SEED CALLS"` for a new seed | 7 kept seeds pass; one unexplained trap on seed 306, not reproduced |
 |---|---|---|---|
 | terminal parser | `bin/term/tests/test_vt.c`, `fuzz_vt.c` | native, `bin/term/tests/run_tests.sh` | 315 checks; 30 MB fuzz clean |
