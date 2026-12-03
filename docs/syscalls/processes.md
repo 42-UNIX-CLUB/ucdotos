@@ -121,17 +121,21 @@ kernel, seeds 7001, 7003, 7005, 7009, four rounds each, alternating: no verdict 
 16 runs on the base kernel (2 hangs, 2 exits), and 5 of 16 on this kernel (all exits). The
 old `kfuzz` on the base kernel gave a verdict in 11 of 11 runs, but it makes a different
 sequence of calls. So the stall exists without this branch's kernel code and is exposed by
-the new call sequence. Likely cause, found by the time session with a debug print in
-`proc_exit` (not yet confirmed by counting runs with a fix): the supervisor (pid 1) is
+the new call sequence. Part of the cause, found by the time session with a debug print in
+`proc_exit` and then counted: the supervisor (pid 1) is
 killed by `SIGHUP` (exit code 257) while it is parked in `usleep`. When a pty's master
 closes, `hangup()` in `kernel/tty.c` sends `SIGHUP` to the session of the pty's foreground
 group. A worker that skipped `setsid` (about 20%) can open a pty whose foreground group is
 the supervisor's, so a later close by another worker hangs up the supervisor's session.
 `hangup()` calls `sig_send` directly, so the rule that a uid-1000 process cannot signal
 pid 1 does not apply. On Linux a hangup reaches a session only through its controlling
-terminal. Options, none chosen: the kfuzz supervisor catches `SIGHUP`; workers always call
-`setsid`; hangup on Linux's terms (files area). Node then exits when only parked workers are
-left, or hangs when one still holds a timer, which matches both endings seen.
+terminal. Node then exits when only parked workers are left, or hangs when one still
+holds a timer, which matches both endings seen. The count, also by the time session: in 30
+runs, 12 stalled and 5 of those were pid 1 killed by this `SIGHUP`; with a no-op `SIGHUP` handler in the
+supervisor, stalls fell to 2 of 30. So the hangup explains part of the stall and the rest
+is unexplained. The files branch fixes `hangup()` in `kernel/tty.c` (hangup on Linux's
+terms); the other options were the kfuzz supervisor catching `SIGHUP` and workers always
+calling `setsid`. The remaining stalls are not investigated.
 
 The `--debug` runs of the base build (seeds 7001 to 7007) each ended with
 `kfuzz: FAIL ... 1 names left behind` (`/tmp/kfuz`, 160 or 176 bytes of heap). The
