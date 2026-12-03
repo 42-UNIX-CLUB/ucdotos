@@ -202,7 +202,19 @@ layer on this kernel (`bin/lx/sys.c`):
 Distributions also expect `/etc/localtime` and `/usr/share/zoneinfo` (Debian's `tzdata`
 package installs both), which apt could already install into a guest root.
 
-## 5. Open: choices for the owners
+## 5. Choices for the owners, and what was decided
+
+Decided by the owner (ruislayer) on 2026-12-03 (DECISIONS.md 39 to 43). None of these is
+built yet on this branch; the options below stay as the record of what was weighed.
+
+| Topic | Decision |
+|---|---|
+| 5.1 faster clock | A: reading the clock stays a system call. F: yes, one cheap time source inside the kernel with a documented accuracy |
+| 5.2 timer structure | b: `ITIMER_REAL` moves onto the timer list. d: a binary heap; the PR lists the options with their measurements |
+| 5.3 setting the clock | d: root may set an offset for the machine, and `adjtimex` may slew it. Open: lost at reload (b) or kept in the store (c) |
+| 5.4 zone data | c: one table of today's rule per zone; the PR lists the other options with their sizes. Default zone: the visitor's, not taken from the browser; deferred |
+| 5.5 realtime resolution | `Date.now` stays |
+
 
 ### 5.1 A faster clock
 
