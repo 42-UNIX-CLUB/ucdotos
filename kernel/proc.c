@@ -160,6 +160,7 @@ void proc_exit(struct proc *p, int code) {
     c->ppid = init_alive ? 1 : 0;
     if (c->state == P_ZOMBIE) proc_free(c);
   }
+  ipc_proc_exit(p); /* SEM_UNDO adjustments, before descriptors close as on Linux (kernel/ipc.c) */
   for (int i = 0; i < NFD; i++) if (p->fd[i]) { struct file *f = p->fd[i]; p->fd[i] = NULL; file_put(f); }
   locks_proc_end(); /* file system: its record locks go with it, and waiters wake */
   if (p->state != P_ZOMBIE) return; /* its parent died meanwhile and it was reaped */

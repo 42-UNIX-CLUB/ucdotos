@@ -173,6 +173,10 @@ Private calls (Linux has no equivalent):
 | 505 | `ifinfo(index, struct ifinfo *)` | one network interface with its counters; `-ESRCH` past the end |
 | 506 | `ifctl(index, op, value)` | change an interface: up/down, MTU, simulated loss and delay, address, netmask, default route (`IFCTL_*`) |
 
+IPC (180 to 197: POSIX message queues, System V message queues and semaphores) is in
+`kernel/ipc.c`, reached from one `case` range in `syscall_slow`; System V shared memory
+answers `-ENOSYS`. Design, limits and measurements: `docs/syscalls/ipc.md`.
+
 Anything else returns `-ENOSYS`.
 
 ### Adding a system call

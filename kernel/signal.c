@@ -95,6 +95,7 @@ int sig_kicked(long nr) {
   if (p->eintr_next) { /* this is the retry of a call a handler interrupted */
     p->eintr_next = 0;
     p->sleep_until = 0;
+    ipc_call_ended(p); /* an interrupted IPC wait is over (kernel/ipc.c) */
     if (p->in_sigsuspend) { p->sig_blocked = p->sig_saved_mask; p->in_sigsuspend = 0; }
     p->kick_ret = -EINTR;
     return 1;

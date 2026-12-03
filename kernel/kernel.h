@@ -330,5 +330,9 @@ void fb_init(void);
 void input_init(void);
 void pty_init(void);
 void tty_pgrp_gone(int pgid); /* no process is left in this group: no terminal may name it */
+long ipc_syscall(long nr, long a, long b, long c, long d, long e); /* kernel/ipc.c: message queues, semaphores */
+void ipc_proc_exit(struct proc *p); /* kernel/ipc.c: SEM_UNDO, mq_notify registrations */
+void ipc_close_fd(struct file *f); /* kernel/ipc.c: close(2) of a queue descriptor */
+void ipc_call_ended(struct proc *p); /* kernel/ipc.c: the signal path ended a call with EINTR */
 
 #endif

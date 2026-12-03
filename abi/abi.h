@@ -700,4 +700,108 @@ struct k_msghdr {        /* Linux's struct msghdr on a 32-bit machine */
   u32 name, namelen, iov, iovlen, control, controllen, flags;
 };
 
+/* --- IPC: POSIX message queues and System V IPC (kernel/ipc.c, docs/syscalls/ipc.md).
+ * Linux's generic numbers and its 32-bit layouts (asm-generic ipcbuf.h, msgbuf.h,
+ * sembuf.h, shmbuf.h): times are split in low and high halves, the libc joins them. --- */
+#define SYS_mq_open 180          /* (name without the leading '/', oflag, mode, struct k_mq_attr *) */
+#define SYS_mq_unlink 181
+#define SYS_mq_timedsend 182     /* (mqd, msg, len, prio, absolute CLOCK_REALTIME timespec * or 0) */
+#define SYS_mq_timedreceive 183  /* (mqd, msg, len, u32 *prio, absolute timeout) */
+#define SYS_mq_notify 184        /* (mqd, struct k_sigevent * or 0) */
+#define SYS_mq_getsetattr 185    /* (mqd, new k_mq_attr * or 0, old k_mq_attr * or 0) */
+#define SYS_msgget 186
+#define SYS_msgctl 187
+#define SYS_msgrcv 188
+#define SYS_msgsnd 189
+#define SYS_semget 190
+#define SYS_semctl 191
+#define SYS_semtimedop 192       /* (semid, sembuf *, nsops, relative timespec * or 0) */
+#define SYS_semop 193
+#define SYS_shmget 194
+#define SYS_shmctl 195
+#define SYS_shmat 196
+#define SYS_shmdt 197
+#ifndef ENOMSG
+#define ENOMSG 42
+#endif
+#ifndef EIDRM
+#define EIDRM 43
+#endif
+#define IPC_PRIVATE 0
+#define IPC_CREAT 01000
+#define IPC_EXCL 02000
+#define IPC_NOWAIT 04000
+#define IPC_RMID 0
+#define IPC_SET 1
+#define IPC_STAT 2
+#define IPC_INFO 3
+#define IPC_64 0x100             /* accepted and ignored: these layouts are always the 64-bit ones */
+#define MSG_STAT 11
+#define MSG_INFO 12
+#define MSG_STAT_ANY 13
+#define MSG_NOERROR 010000
+#define MSG_EXCEPT 020000
+#define MSG_COPY 040000
+#define GETPID 11
+#define GETVAL 12
+#define GETALL 13
+#define GETNCNT 14
+#define GETZCNT 15
+#define SETVAL 16
+#define SETALL 17
+#define SEM_STAT 18
+#define SEM_INFO 19
+#define SEM_STAT_ANY 20
+#define SEM_UNDO 0x1000
+#define SHM_RDONLY 010000
+#define SHM_RND 020000
+#define SHM_REMAP 040000
+#define SHM_EXEC 0100000
+#define SHM_LOCK 11
+#define SHM_UNLOCK 12
+#define SHM_STAT 13
+#define SHM_INFO 14
+#define SHM_STAT_ANY 15
+#define SIGEV_SIGNAL 0
+#define SIGEV_NONE 1
+#define SIGEV_THREAD 2
+#define SIGEV_THREAD_ID 4
+#define SI_MESGQ (-3)            /* si_code of an mq_notify signal */
+struct k_ipc64_perm {
+  s32 key;
+  u32 uid, gid, cuid, cgid, mode;
+  u16 seq, pad2;
+  u32 unused1, unused2;
+};
+struct k_msqid64_ds {
+  struct k_ipc64_perm msg_perm;
+  u32 msg_stime, msg_stime_high, msg_rtime, msg_rtime_high, msg_ctime, msg_ctime_high;
+  u32 msg_cbytes, msg_qnum, msg_qbytes;
+  s32 msg_lspid, msg_lrpid;
+  u32 unused4, unused5;
+};
+struct k_semid64_ds {
+  struct k_ipc64_perm sem_perm;
+  u32 sem_otime, sem_otime_high, sem_ctime, sem_ctime_high;
+  u32 sem_nsems;
+  u32 unused3, unused4;
+};
+struct k_shmid64_ds {
+  struct k_ipc64_perm shm_perm;
+  u32 shm_segsz;
+  u32 shm_atime, shm_atime_high, shm_dtime, shm_dtime_high, shm_ctime, shm_ctime_high;
+  s32 shm_cpid, shm_lpid;
+  u32 shm_nattch, unused4, unused5;
+};
+struct k_sembuf { u16 sem_num; s16 sem_op; s16 sem_flg; };
+struct k_msginfo { s32 msgpool, msgmap, msgmax, msgmnb, msgmni, msgssz, msgtql; u16 msgseg; };
+struct k_seminfo { s32 semmap, semmni, semmns, semmnu, semmsl, semopm, semume, semusz, semvmx, semaem; };
+struct k_mq_attr { s32 mq_flags, mq_maxmsg, mq_msgsize, mq_curmsgs, reserved[4]; };
+struct k_sigevent {      /* Linux's struct sigevent: 64 bytes */
+  u32 value;             /* union sigval: an int or a pointer */
+  s32 signo, notify;
+  s32 tid;               /* SIGEV_THREAD_ID; for SIGEV_THREAD the function pointer */
+  s32 pad[12];
+};
+
 #endif

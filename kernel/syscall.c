@@ -10,6 +10,7 @@ static long sys_close(int fd) {
   if (!f) return -EBADF;
   cur->fd[fd] = NULL;
   if (f->ino && f->ino->locks) fs_close_fd(f); /* file system: drop record locks */
+  if (!f->ino) ipc_close_fd(f); /* a message queue: its owner's mq_notify registration goes (kernel/ipc.c) */
   file_put(f);
   return 0;
 }
@@ -315,6 +316,7 @@ static __attribute__((noinline)) long syscall_slow(long nr, long a, long b, long
   case SYS_rt_sigaction: case SYS_rt_sigprocmask: case SYS_rt_sigpending: case SYS_rt_sigsuspend:
   case SYS_tgkill: case SYS_sigtake: case SYS_setitimer: case SYS_getitimer:
     return sys_signal_call(nr, a, b, c, d);
+  case SYS_mq_open ... SYS_shmdt: return ipc_syscall(nr, a, b, c, d, e); /* kernel/ipc.c */
   }
   return fs_syscall(nr, a, b, c, d, e); /* file system calls: kernel/fs_sys.c */
 }

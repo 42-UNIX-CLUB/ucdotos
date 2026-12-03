@@ -542,6 +542,9 @@ static void one_call(void) {
        * open, say of /dev/pts, so names meant for KDIR were made there (found with allocation tags) */
       if (nr == SYS_fchmod || nr == SYS_fchmodat || nr == SYS_fchownat || nr == SYS_fchown || nr == SYS_fchmodat2 || nr == SYS_chroot ||
           nr == SYS_fchdir || nr == SYS_chdir || nr == SYS_close || nr == SYS_dup3 || nr == SYS_fcntl) nr = 600;
+      /* IPC objects outlive their creator by design, and a queue under a random name cannot be
+       * listed to remove it: "ipctest fuzz" covers 180-197 and cleans up after itself */
+      if (nr >= SYS_mq_open && nr <= SYS_shmdt) nr = 600;
       C4(nr, gen_int(), gen_int(), gen_int(), gen_int());
     }
     break;
