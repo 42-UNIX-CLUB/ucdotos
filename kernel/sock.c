@@ -68,16 +68,16 @@ static int sock_poll(struct file *f, int add) {
   int m = 0;
   if (s->state == S_LISTEN) {
     m = s->nq ? POLLIN : 0;
-    if (!m && add) wq_add(&s->accept_wq);
+    if (POLL_WAIT(add, !m)) wq_add(&s->accept_wq);
     return m;
   }
-  if (s->state != S_CONN) return POLLOUT;
+  if (s->state != S_CONN) { if (add > 1) wq_add(&s->rq); return POLLOUT; } /* epoll: hear of it once it connects */
   if (s->rx_len) m |= POLLIN;
   if (s->hup) m |= POLLHUP | POLLIN;
   if (s->peer && s->peer->rx_len < SOCK_BUF) m |= POLLOUT;
   if (add) {
-    if (!(m & POLLIN)) wq_add(&s->rq);
-    if (!(m & POLLOUT) && s->peer) wq_add(&s->peer->wq);
+    if (POLL_WAIT(add, !(m & POLLIN))) wq_add(&s->rq);
+    if (POLL_WAIT(add, !(m & POLLOUT)) && s->peer) wq_add(&s->peer->wq);
   }
   return m;
 }

@@ -73,6 +73,7 @@ void sig_send(struct proc *p, int sig, int code, int from_pid, int status) {
   if (h == 1 && sig != SIGSTOP) return;                     /* ignored */
   if (h == 0 && (BIT(sig) & DFL_IGNORE)) return;            /* ignored by default */
   p->sig_pid[sig] = from_pid; p->sig_code[sig] = code; p->sig_status[sig] = status;
+  wq_wake(&sig_wq[p->pid]); /* its signalfd readers look again (kernel/lnxfd.c) */
   if ((p->sig_blocked & BIT(sig)) && !(BIT(sig) & UNBLOCKABLE)) { p->sig_pending |= BIT(sig); return; }
   if (h == 0 || sig == SIGSTOP) { apply_default(p, sig); return; }
   p->sig_pending |= BIT(sig);
@@ -275,7 +276,7 @@ static long sys_rt_sigaction(int sig, u32 uact, u32 uold, u32 size) {
 }
 /* After the mask changed: unblocked signals take their default action now; handlers are
  * run by the libc right after this call (it checks), or at the next call boundary. */
-static void after_unblock(struct proc *p) {
+void after_unblock(struct proc *p) { /* also kernel/epoll.c, after epoll_pwait puts the mask back */
   u64 ready = p->sig_pending & ~p->sig_blocked;
   for (int s = 1; ready && s < 65; s++) {
     if (!(ready & BIT(s))) continue;

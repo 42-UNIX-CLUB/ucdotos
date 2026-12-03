@@ -69,6 +69,7 @@ static long sys_fcntl(int fd, int cmd, long arg) {
   case F_GETLK: case F_SETLK: case F_SETLKW: case F_GETLK64: case F_SETLK64: case F_SETLKW64:
   case F_OFD_GETLK: case F_OFD_SETLK: case F_OFD_SETLKW: return fs_fcntl_lock(f, cmd, arg);
   case F_DUPFD_CLOEXEC: { long r = sys_dup(fd, arg); if (r >= 0) cur->cloexec[r] = 1; return r; }
+  case F_ADD_SEALS: case F_GET_SEALS: return lnx_fcntl(f, cmd, arg); /* memfd seals (kernel/lnxfd.c) */
   }
   return -EINVAL;
 }
@@ -315,6 +316,14 @@ static __attribute__((noinline)) long syscall_slow(long nr, long a, long b, long
   case SYS_rt_sigaction: case SYS_rt_sigprocmask: case SYS_rt_sigpending: case SYS_rt_sigsuspend:
   case SYS_tgkill: case SYS_sigtake: case SYS_setitimer: case SYS_getitimer:
     return sys_signal_call(nr, a, b, c, d);
+  /* Linux-only interfaces: kernel/lnxfd.c, epoll.c, inotify.c, xattr.c */
+  case SYS_setxattr: case SYS_lsetxattr: case SYS_fsetxattr: case SYS_getxattr: case SYS_lgetxattr: case SYS_fgetxattr:
+  case SYS_listxattr: case SYS_llistxattr: case SYS_flistxattr: case SYS_removexattr: case SYS_lremovexattr: case SYS_fremovexattr:
+  case SYS_eventfd2: case SYS_epoll_create1: case SYS_epoll_ctl: case SYS_epoll_pwait: case SYS_epoll_pwait2:
+  case SYS_inotify_init1: case SYS_inotify_add_watch: case SYS_inotify_rm_watch: case SYS_signalfd4:
+  case SYS_timerfd_create: case SYS_timerfd_settime: case SYS_timerfd_gettime: case SYS_name_to_handle_at:
+  case SYS_open_by_handle_at: case SYS_memfd_create: case SYS_rseq: case SYS_pidfd_send_signal: case SYS_pidfd_open: case SYS_pidfd_getfd:
+    return lnx_syscall(nr, a, b, c, d, e, f);
   }
   return fs_syscall(nr, a, b, c, d, e); /* file system calls: kernel/fs_sys.c */
 }

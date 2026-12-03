@@ -149,8 +149,8 @@ static int inet_poll(struct file *f, int add) {
     if (s->err) m |= POLLERR;
   }
   if (add) {
-    if (!(m & POLLIN)) wq_add(&s->rq);
-    if (!(m & POLLOUT)) wq_add(&s->wq);
+    if (POLL_WAIT(add, !(m & POLLIN))) wq_add(&s->rq);
+    if (POLL_WAIT(add, !(m & POLLOUT))) wq_add(&s->wq);
   }
   return m;
 }

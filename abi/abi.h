@@ -700,4 +700,144 @@ struct k_msghdr {        /* Linux's struct msghdr on a 32-bit machine */
   u32 name, namelen, iov, iovlen, control, controllen, flags;
 };
 
+/* --- Linux-only interfaces (kernel/epoll.c, kernel/lnxfd.c, kernel/inotify.c,
+ * kernel/xattr.c): asm-generic numbers and layouts. Times are 64-bit at the generic
+ * numbers, as everywhere in this ABI (struct timespec above). docs/syscalls/linux-only.md --- */
+#define SYS_setxattr 5
+#define SYS_lsetxattr 6
+#define SYS_fsetxattr 7
+#define SYS_getxattr 8
+#define SYS_lgetxattr 9
+#define SYS_fgetxattr 10
+#define SYS_listxattr 11
+#define SYS_llistxattr 12
+#define SYS_flistxattr 13
+#define SYS_removexattr 14
+#define SYS_lremovexattr 15
+#define SYS_fremovexattr 16
+#define SYS_eventfd2 19
+#define SYS_epoll_create1 20
+#define SYS_epoll_ctl 21
+#define SYS_epoll_pwait 22
+#define SYS_inotify_init1 26
+#define SYS_inotify_add_watch 27
+#define SYS_inotify_rm_watch 28
+#define SYS_signalfd4 74
+#define SYS_timerfd_create 85
+#define SYS_timerfd_settime 86
+#define SYS_timerfd_gettime 87
+#define SYS_name_to_handle_at 264
+#define SYS_open_by_handle_at 265
+#define SYS_memfd_create 279
+#define SYS_rseq 293
+#define SYS_pidfd_send_signal 424
+#define SYS_pidfd_open 434
+#define SYS_pidfd_getfd 438
+#define SYS_epoll_pwait2 441
+#ifndef ESTALE
+#define ESTALE 116
+#endif
+/* epoll(7) */
+#define EPOLL_CLOEXEC O_CLOEXEC
+#define EPOLL_CTL_ADD 1
+#define EPOLL_CTL_DEL 2
+#define EPOLL_CTL_MOD 3
+#define EPOLLIN 0x001
+#define EPOLLPRI 0x002
+#define EPOLLOUT 0x004
+#define EPOLLERR 0x008
+#define EPOLLHUP 0x010
+#define EPOLLNVAL 0x020
+#define EPOLLRDNORM 0x040
+#define EPOLLRDBAND 0x080
+#define EPOLLWRNORM 0x100
+#define EPOLLWRBAND 0x200
+#define EPOLLMSG 0x400
+#define EPOLLRDHUP 0x2000
+#define EPOLLEXCLUSIVE (1u << 28)
+#define EPOLLWAKEUP (1u << 29)
+#define EPOLLONESHOT (1u << 30)
+#define EPOLLET (1u << 31)
+typedef union epoll_data { void *ptr; int fd; u32 u32; u64 u64; } epoll_data_t;
+struct epoll_event { u32 events; epoll_data_t data; }; /* 16 bytes: natural alignment, as on every architecture but x86-64 */
+/* eventfd(2), signalfd(2), timerfd_create(2), pidfd_open(2) */
+#define EFD_SEMAPHORE 1
+#define EFD_CLOEXEC O_CLOEXEC
+#define EFD_NONBLOCK O_NONBLOCK
+#define SFD_CLOEXEC O_CLOEXEC
+#define SFD_NONBLOCK O_NONBLOCK
+struct signalfd_siginfo {
+  u32 ssi_signo; s32 ssi_errno, ssi_code; u32 ssi_pid, ssi_uid; s32 ssi_fd;
+  u32 ssi_tid, ssi_band, ssi_overrun, ssi_trapno; s32 ssi_status, ssi_int;
+  u64 ssi_ptr, ssi_utime, ssi_stime, ssi_addr;
+  u16 ssi_addr_lsb, __pad2; s32 ssi_syscall; u64 ssi_call_addr; u32 ssi_arch;
+  u8 __pad[28];
+}; /* 128 bytes */
+#define TFD_TIMER_ABSTIME 1
+#define TFD_TIMER_CANCEL_ON_SET 2
+#define TFD_CLOEXEC O_CLOEXEC
+#define TFD_NONBLOCK O_NONBLOCK
+#define TFD_IOC_SET_TICKS 0x40085400 /* _IOW('T', 0, u64) */
+struct itimerspec { struct timespec it_interval, it_value; };
+#define PIDFD_NONBLOCK O_NONBLOCK
+#define PIDFD_THREAD O_EXCL
+/* inotify(7) */
+#define IN_ACCESS 0x1
+#define IN_MODIFY 0x2
+#define IN_ATTRIB 0x4
+#define IN_CLOSE_WRITE 0x8
+#define IN_CLOSE_NOWRITE 0x10
+#define IN_OPEN 0x20
+#define IN_MOVED_FROM 0x40
+#define IN_MOVED_TO 0x80
+#define IN_CREATE 0x100
+#define IN_DELETE 0x200
+#define IN_DELETE_SELF 0x400
+#define IN_MOVE_SELF 0x800
+#define IN_UNMOUNT 0x2000
+#define IN_Q_OVERFLOW 0x4000
+#define IN_IGNORED 0x8000
+#define IN_ALL_EVENTS 0xfff
+#define IN_ONLYDIR 0x01000000
+#define IN_DONT_FOLLOW 0x02000000
+#define IN_EXCL_UNLINK 0x04000000
+#define IN_MASK_CREATE 0x10000000
+#define IN_MASK_ADD 0x20000000
+#define IN_ISDIR 0x40000000
+#define IN_ONESHOT 0x80000000
+#define IN_CLOEXEC O_CLOEXEC
+#define IN_NONBLOCK O_NONBLOCK
+struct inotify_event { s32 wd; u32 mask, cookie, len; char name[]; };
+/* extended attributes, xattr(7) */
+#define XATTR_CREATE 1
+#define XATTR_REPLACE 2
+#define XATTR_NAME_MAX 255
+#define XATTR_SIZE_MAX 65536
+#define XATTR_LIST_MAX 65536
+/* memfd_create(2) and file seals, fcntl(2) */
+#define MFD_CLOEXEC 1
+#define MFD_ALLOW_SEALING 2
+#define MFD_HUGETLB 4
+#define MFD_NOEXEC_SEAL 8
+#define MFD_EXEC 0x10
+#define F_ADD_SEALS 1033
+#define F_GET_SEALS 1034
+#define F_SEAL_SEAL 0x1
+#define F_SEAL_SHRINK 0x2
+#define F_SEAL_GROW 0x4
+#define F_SEAL_WRITE 0x8
+#define F_SEAL_FUTURE_WRITE 0x10
+#define F_SEAL_EXEC 0x20
+/* rseq(2): one CPU, and nothing preempts a program between two system calls */
+#define RSEQ_FLAG_UNREGISTER 1
+#define RSEQ_CPU_ID_UNINITIALIZED (-1)
+#define RSEQ_ORIG_SIZE 32
+/* name_to_handle_at(2) */
+#ifndef FIONREAD
+#define FIONREAD 0x541B
+#endif
+#define MAX_HANDLE_SZ 128
+#define AT_HANDLE_FID 0x200
+struct file_handle { u32 handle_bytes; s32 handle_type; unsigned char f_handle[]; };
+
 #endif

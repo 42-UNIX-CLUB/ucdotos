@@ -29,11 +29,17 @@ int str_from_user(char *kdst, u32 usrc, u32 cap) {
 }
 
 /* ---- wait queues and blocking ---- */
-void wq_add(waitq *q) { *q |= 1ull << cur->pid; }
+struct wq_sink *wq_sink; /* epoll's capture (kernel/epoll.c): wq_add records the queue instead */
+void wq_add(waitq *q) {
+  if (__builtin_expect(wq_sink != NULL, 0)) { if (wq_sink->pos < wq_sink->end) *wq_sink->pos++ = q; return; }
+  *q |= 1ull << cur->pid;
+}
 void wq_wake(waitq *q) {
   u64 m = *q;
-  *q = 0;
-  for (int pid = 0; m; pid++, m >>= 1) if (m & 1) host_wake(pid);
+  if (!m) return;
+  *q = m & 1; /* bit 0 (watched by epoll) stays */
+  if (m & 1) { ep_woken(q); m &= ~1ull; }
+  for (int pid = 1; m >>= 1; pid++) if (m & 1) host_wake(pid);
 }
 long block_raw(double timeout_ms) {
   cur->block_ms = timeout_ms;
@@ -65,6 +71,8 @@ struct file *file_new(const struct fops *ops, struct inode *ino, int flags, void
 }
 void file_put(struct file *f) {
   if (--f->refs) return;
+  if (ep_nitems) ep_file_gone(f);
+  if (fsn_nwatch && f->ino && !(f->flags & O_PATH)) fsnotify(NULL, f->ino, (f->flags & O_ACCMODE) == O_RDONLY ? IN_CLOSE_NOWRITE : IN_CLOSE_WRITE, NULL, 0, 0);
   if (f->ops->close) f->ops->close(f);
   if (f->ino) inode_put(f->ino);
   kfree(f);
@@ -139,6 +147,7 @@ static void proc_free(struct proc *p) {
   p->args = NULL;
   if (p->cwd) inode_put(p->cwd);
   vfs_proc_end(p->pid); /* file system: drop its chroot, exe and /proc entries */
+  lnx_proc_free(p->pid); /* pidfds stop naming this slot (kernel/lnxfd.c) */
   /* A process killed inside its own call with no parent to wait for it is freed at once
    * but runs until it next blocks: give it a directory that is never freed, not NULL. */
   p->cwd = vfs_root;
@@ -153,6 +162,7 @@ void proc_exit(struct proc *p, int code) {
    * never come back here for p. */
   p->exit_code = code;
   p->state = P_ZOMBIE;
+  wq_wake(&pidfd_wq[p->pid]); /* pidfds of p are readable now (kernel/lnxfd.c) */
   int init_alive = p->pid != 1 && procs[1].state == P_RUN;
   for (int i = 1; i < NPROC; i++) { /* orphans go to init, dead orphans are reaped */
     struct proc *c = &procs[i];

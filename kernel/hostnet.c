@@ -99,7 +99,7 @@ static long hn_write(struct file *f, u32 ubuf, u32 len) {
 static int hn_poll(struct file *f, int add) {
   struct chan *c = chan_of(f);
   int m = POLLOUT | ((c->head || c->ended) ? POLLIN : 0);
-  if (!(m & POLLIN) && add) wq_add(&c->rq);
+  if (POLL_WAIT(add, !(m & POLLIN))) wq_add(&c->rq);
   return m;
 }
 static long hn_ioctl(struct file *f, u32 cmd, u32 arg) {

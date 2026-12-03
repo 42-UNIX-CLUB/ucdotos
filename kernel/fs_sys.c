@@ -58,6 +58,7 @@ static long install(struct file *f, int flags) {
   int fd = fd_alloc(cur, f, 0);
   if (fd < 0) { file_put(f); return fd; }
   cur->cloexec[fd] = !!(flags & O_CLOEXEC);
+  if (fsn_nwatch && f->ino && !(flags & O_PATH)) fsnotify(NULL, f->ino, IN_OPEN, NULL, 0, 0); /* inotify (kernel/inotify.c) */
   return fd;
 }
 long store_need_data(struct inode *i); /* store.c: 0, or -ERESTARTSYS while the contents load */
@@ -143,6 +144,17 @@ long fs_openat(int dirfd, u32 upath, int flags, int mode) {
     return f ? install(f, flags) : -ENOMEM;
   }
   return open_nd(&nd, flags, mode);
+}
+
+/* for the Linux-only calls (kernel/xattr.c): a path relative to a descriptor, and opening
+ * an inode found by its file handle */
+long fs_at_find(int dirfd, u32 upath, int follow, int atflags, char *path, struct nameidata *nd) {
+  return at_find(dirfd, upath, follow, atflags, path, nd);
+}
+long fs_open_inode(struct inode *i, int flags) {
+  static struct nameidata nd; /* no path is walked: only ino matters, and the call never blocks before using it */
+  nd.dir = NULL; nd.ino = i; nd.de = NULL; nd.file = NULL; nd.last = ""; nd.lastlen = 0; nd.trailing = 0; nd.dot = 0;
+  return open_nd(&nd, flags & ~(O_CREAT | O_EXCL), 0);
 }
 
 /* ---- stat ---- */
@@ -410,8 +422,10 @@ static long do_chmod(struct inode *i, u32 mode) {
     for (u32 k = 0; k < c->ngroups && !member; k++) member = c->groups[k] == i->gid;
     if (!member) mode &= ~S_ISGID;
   }
+  if (lnx_nsealed && ((i->mode ^ mode) & 0111)) { int e = lnx_seal_check(i, i->size, 2); if (e) return e; } /* F_SEAL_EXEC (kernel/lnxfd.c) */
   i->mode = (i->mode & S_IFMT) | mode;
   vfs_touch(i, 4);
+  if (fsn_nwatch) fsnotify(NULL, i, IN_ATTRIB, NULL, 0, 0);
   return 0;
 }
 static long fs_fchmod(int fd, u32 mode) {
@@ -452,6 +466,7 @@ static long do_chown(struct inode *i, u32 uid, u32 gid) {
     if (i->mode & 010) i->mode &= ~S_ISGID;
   }
   vfs_touch(i, 4);
+  if (fsn_nwatch) fsnotify(NULL, i, IN_ATTRIB, NULL, 0, 0);
   return 0;
 }
 static long fs_fchown(int fd, u32 uid, u32 gid) {
@@ -502,6 +517,7 @@ static long fs_utimensat(int dirfd, u32 upath, u32 utimes, int flags) {
   if (set[1]) i->mtime = t[1];
   i->ctime = now;
   vfs_changed(i);
+  if (fsn_nwatch) fsnotify(NULL, i, IN_ATTRIB, NULL, 0, 0);
   return 0;
 }
 /* access(2): the answer follows the enforcement switch, so it says what open and spawn will do */

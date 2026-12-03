@@ -39,13 +39,13 @@ static long pipe_write(struct file *f, u32 ubuf, u32 len) {
 static int pipe_poll_r(struct file *f, int add) {
   struct pipe *p = f->priv;
   int m = (p->len ? POLLIN : 0) | (!p->writers ? POLLHUP : 0);
-  if (!m && add) wq_add(&p->rq);
+  if (POLL_WAIT(add, !m)) wq_add(&p->rq);
   return m;
 }
 static int pipe_poll_w(struct file *f, int add) {
   struct pipe *p = f->priv;
   int m = (p->len < PIPE_SZ ? POLLOUT : 0) | (!p->readers ? POLLERR : 0);
-  if (!m && add) wq_add(&p->wq);
+  if (POLL_WAIT(add, !m)) wq_add(&p->wq);
   return m;
 }
 static void pipe_free(struct pipe *p) { if (!p->readers && !p->writers) { kfree(p->buf); kfree(p); } }

@@ -58,7 +58,7 @@ static long con_write(struct file *f, u32 ubuf, u32 len) {
 static int con_poll(struct file *f, int add) {
   (void)f;
   int m = POLLOUT | ((cin_len || cin_eof) ? POLLIN : 0);
-  if (!(m & POLLIN) && add) wq_add(&cin_wq);
+  if (POLL_WAIT(add, !(m & POLLIN))) wq_add(&cin_wq);
   return m;
 }
 static const struct fops con_fops = {con_read, con_write, con_poll, NULL, NULL};
@@ -117,7 +117,7 @@ static long hc_write(struct file *f, u32 ubuf, u32 len) {
 static int hc_poll(struct file *f, int add) {
   (void)f;
   int m = POLLOUT | (hc_len ? POLLIN : 0);
-  if (!(m & POLLIN) && add) wq_add(&hc_wq);
+  if (POLL_WAIT(add, !(m & POLLIN))) wq_add(&hc_wq);
   return m;
 }
 static long hc_ioctl(struct file *f, u32 cmd, u32 arg) {

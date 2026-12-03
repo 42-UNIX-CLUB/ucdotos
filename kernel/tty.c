@@ -166,7 +166,7 @@ static long pts_write(struct file *f, u32 ubuf, u32 len) {
 static int pts_poll(struct file *f, int add) {
   struct pty *t = f->priv;
   int m = ((t->in_len || t->eof_pending) ? POLLIN : 0) | (out_room(t) >= 2 ? POLLOUT : 0) | (!t->master_open ? POLLHUP : 0);
-  if (add) { if (!(m & (POLLIN | POLLHUP))) wq_add(&t->in_wq); if (!(m & POLLOUT)) wq_add(&t->out_wq); }
+  if (add) { if (POLL_WAIT(add, !(m & (POLLIN | POLLHUP)))) wq_add(&t->in_wq); if (POLL_WAIT(add, !(m & POLLOUT))) wq_add(&t->out_wq); }
   return m;
 }
 static long tty_ioctl(struct file *f, u32 cmd, u32 arg) {
@@ -257,7 +257,7 @@ static long ptm_write(struct file *f, u32 ubuf, u32 len) {
 static int ptm_poll(struct file *f, int add) {
   struct pty *t = f->priv;
   int m = POLLOUT | (t->out_len ? POLLIN : 0) | ((t->slave_ever && !t->slave_refs) ? POLLHUP : 0);
-  if (add && !(m & (POLLIN | POLLHUP))) wq_add(&t->out_rq);
+  if (POLL_WAIT(add, !(m & (POLLIN | POLLHUP)))) wq_add(&t->out_rq);
   return m;
 }
 static void ptm_close(struct file *f) {

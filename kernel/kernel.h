@@ -47,10 +47,18 @@ void *krealloc(void *p, usize n);
 void kfree(void *p);
 u32 kmem_used(void);
 
-/* wait queues: a set of pids to wake when something changes */
+/* wait queues: a set of pids to wake when something changes. Bit 0 (pid 0 is never a
+ * process) means "an epoll instance watches this queue": wq_wake then also tells epoll
+ * (kernel/epoll.c). Only wq_add and wq_wake touch the bits. */
 typedef u64 waitq;
 void wq_add(waitq *q);  /* add the current process */
 void wq_wake(waitq *q); /* wake everyone and clear */
+/* A poll method registers on its wait queues with wq_add when POLL_WAIT is true. add is 0
+ * (only report), 1 (ppoll and blocking callers: register where not ready) or 2 (epoll:
+ * register on every queue that can change the answer, ready or not). */
+#define POLL_WAIT(add, notready) ((add) > 1 || ((add) && (notready)))
+struct wq_sink { waitq **pos, **end; };
+extern struct wq_sink *wq_sink; /* set by epoll while it asks a file which queues it uses */
 
 /* vfs. A directory entry (struct dentry: a name in one directory) and an inode (the
  * object: mode, owner, times, data) are separate, so a file can have several names. */
@@ -276,6 +284,26 @@ int proc_spawn(struct proc *parent, const char *path, u8 *args, u32 args_len, co
 void proc_exit(struct proc *p, int code);
 long block(double timeout_ms); /* returns -ERESTARTSYS for the syscall to return */
 
+/* Linux-only interfaces (kernel/epoll.c, kernel/lnxfd.c, kernel/inotify.c, kernel/xattr.c) */
+extern u32 ep_nitems;              /* files watched by epoll anywhere; file_put asks only when not 0 */
+void ep_file_gone(struct file *f); /* file_put: the last reference went, forget its epoll items */
+void ep_woken(waitq *q);           /* wq_wake of a queue with bit 0 set */
+extern waitq sig_wq[NPROC];        /* per pid: woken when that process gets a signal (its signalfd readers) */
+extern waitq pidfd_wq[NPROC];      /* per pid: woken when that process exits or is reaped (pidfd readers) */
+void lnx_proc_free(int pid);       /* proc_free: the slot is free (pidfd identity, rseq) */
+void lnx_exec(int pid);            /* execve: rseq registration ends */
+void lnx_fork(int child, int parent); /* pclone: the child keeps the parent's rseq registration */
+long lnx_syscall(long nr, long a, long b, long c, long d, long e, long f); /* -ENOSYS if not one of these */
+long lnx_fcntl(struct file *f, int cmd, long arg); /* F_ADD_SEALS, F_GET_SEALS */
+extern u32 lnx_nsealed;            /* memfds with seals; the write paths ask only when not 0 */
+int lnx_seal_check(struct inode *i, u32 end, int write); /* 0 or -EPERM: a sealed memfd refuses a write (1), a new size end (0), an execute-bit change (2) */
+extern u32 lnx_ninodes;            /* memfds and inodes with extended attributes; inode_free asks only when not 0 */
+void lnx_inode_free(struct inode *i); /* inode_free: forget its seals, memfd name, extended attributes */
+int lnx_fd_name(struct file *f, struct inode *i, char *buf, u32 cap); /* /proc/N/fd/M text of a Linux-only file, or -1 */
+void fsnotify(struct inode *dir, struct inode *i, u32 mask, const char *name, u32 nlen, u32 cookie); /* inotify (kernel/inotify.c) */
+extern u32 fsn_nwatch;             /* inotify watches anywhere; callers of fsnotify ask only when not 0 */
+u32 fsn_cookie(void);              /* a new rename cookie, never 0, one counter for every rename */
+
 /* subsystems */
 /* fork, exec and signals (kernel/fork.c, kernel/signal.c) */
 HOST(clone) int host_clone(int parent, int child);       /* new instance with a copy of parent's memory; 0 or -errno */
@@ -287,6 +315,7 @@ long block_raw(double timeout_ms); /* block() without the signal check (time sli
 long block_nr(double timeout_ms); /* like block(), but a signal handler makes the call fail with EINTR even with SA_RESTART */
 void sig_send(struct proc *p, int sig, int code, int from_pid, int status);
 void sig_kick(struct proc *p);    /* make p check its signals at its next system call */
+void after_unblock(struct proc *p); /* the mask shrank: default actions run, handlers are kicked */
 int sig_kicked(long nr);          /* at a system call entry: 1 = return cur->kick_ret instead of running the call */
 long sig_interrupt(int norestart); /* from block(): -ERESTARTSYS without waiting, so the libc runs handlers; 0 = no signal */
 void sig_child_exited(struct proc *c);

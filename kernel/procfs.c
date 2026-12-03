@@ -128,6 +128,8 @@ int procfs_readlink(struct inode *link, char *buf, u32 cap) {
   if (link->kind == K_SELF) return cur ? snprintf(buf, cap, "%d", cur->pid) : -ENOENT;
   struct file *f = NULL;
   struct inode *i = procfs_follow(link, &f);
+  int n = lnx_fd_name(f, i, buf, cap); /* memfd, eventfd, epoll... (kernel/lnxfd.c) */
+  if (n >= 0) return n;
   if (i) return path_or_deleted(i, buf, cap);
   if (f) return snprintf(buf, cap, "pipe:[%u]", (u32)(usize)f->priv);
   return -ENOENT;

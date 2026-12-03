@@ -465,7 +465,7 @@ static void one_call(void) {
   if (chance(15)) { macro(); return; }
   long len, n;
   int fd;
-  switch (below(61)) {
+  switch (below(62)) {
   case 0: fd = gen_fd(); if (!is_input(fd)) C3(SYS_read, fd, gen_ptr(), gen_len()); break;
   case 1: C3(SYS_write, gen_fd(), gen_ptr(), gen_len()); break;
   case 2: C4(SYS_openat, gen_mut_dirfd(), gen_mut_path(), gen_int() & (O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC | O_APPEND | O_NONBLOCK | O_DIRECTORY | O_CLOEXEC), gen_int()); break;
@@ -610,6 +610,88 @@ static void one_call(void) {
       if (chance(50)) C2(SYS_fchmod, fd, gen_int()); else C3(SYS_fchown, fd, chance(50) ? -1 : gen_int(), gen_int()); break; }
     }
     break;
+  /* ---- Linux-only interfaces (2026-12-01): epoll, eventfd, timerfd, signalfd, pidfd, memfd,
+   * inotify, extended attributes, rseq, file handles; mostly valid arguments ---- */
+  case 61: {
+    long *buf = (long *)(scratch + 3000); /* epoll events, itimerspecs, masks, handles */
+    static const unsigned evbits[] = {EPOLLIN, EPOLLOUT, EPOLLIN | EPOLLET, EPOLLIN | EPOLLONESHOT, EPOLLIN | EPOLLOUT | EPOLLET, EPOLLEXCLUSIVE | EPOLLIN, EPOLLRDHUP, 0};
+    static const char *xnames[] = {"user.a", "user.b", "trusted.t", "security.s", "system.x", "user.", "x"};
+    switch (below(16)) {
+    case 14: case 15: { /* a sequence: an epoll over the shared objects and new descriptors, waits, closes */
+      int ep = C1(SYS_epoll_create1, 0), mine[4];
+      if (ep < 0) break;
+      mine[0] = C2(SYS_eventfd2, below(2), O_NONBLOCK);
+      mine[1] = C2(SYS_timerfd_create, 1, O_NONBLOCK);
+      mine[2] = C1(SYS_inotify_init1, O_NONBLOCK);
+      mine[3] = chance(50) ? C1(SYS_epoll_create1, 0) : -1;
+      long long *t = (long long *)buf; t[0] = 0; t[1] = below(3) * 1000000; t[2] = 0; t[3] = 1 + below(5000000);
+      C4(SYS_timerfd_settime, mine[1], 0, (long)buf, 0);
+      if (mine[2] >= 0) C3(SYS_inotify_add_watch, mine[2], str_ptr(KDIR), IN_ALL_EVENTS);
+      int nadd = 1 + below(10);
+      for (int k = 0; k < nadd; k++) {
+        int target = chance(70) ? (int)below(F_LAST) : mine[below(4)];
+        buf[0] = evbits[below(8)]; buf[1] = target;
+        C4(SYS_epoll_ctl, chance(50) ? ep : (mine[3] >= 0 ? mine[3] : ep), chance(85) ? EPOLL_CTL_ADD : (long)(2 + below(2)), target, (long)buf);
+      }
+      if (mine[3] >= 0) { buf[0] = EPOLLIN; C4(SYS_epoll_ctl, ep, EPOLL_CTL_ADD, mine[3], (long)buf); }
+      if (chance(50)) { long v = 1; C3(SYS_write, mine[0], &v, 8); }
+      if (chance(50)) C3(SYS_write, F_PIPE_W, scratch, below(100));
+      for (int k = 0; k < 3; k++) C4(SYS_epoll_pwait, ep, (long)(scratch + 8000), 16, chance(70) ? 0 : (long)below(4));
+      int order = below(2);
+      if (order) C1(SYS_close, ep);
+      for (int k = 0; k < 4; k++) if (mine[k] >= 0 && chance(90)) C1(SYS_close, mine[k]);
+      if (!order) C1(SYS_close, ep);
+      break;
+    }
+    case 0: C1(SYS_epoll_create1, chance(80) ? (chance(50) ? O_CLOEXEC : 0) : gen_int()); break;
+    case 1: buf[0] = chance(90) ? evbits[below(8)] : gen_int(); buf[1] = buf[2] = rnd();
+            C4(SYS_epoll_ctl, gen_fd(), chance(90) ? (long)(1 + below(3)) : gen_int(), gen_fd(), chance(90) ? (long)buf : gen_ptr()); break;
+    case 2: { long *mask = buf + 8; mask[0] = chance(50) ? 0 : (long)rnd();
+            C5(chance(50) ? SYS_epoll_pwait : SYS_epoll_pwait2, gen_fd(), chance(80) ? (long)(scratch + 8000) : gen_ptr(), chance(80) ? (long)(1 + below(32)) : gen_int(),
+               chance(50) ? (long)below(3) : (chance(50) ? 0 : gen_timespec()), chance(80) ? 0 : (long)mask); break; }
+    case 3: C2(SYS_eventfd2, chance(50) ? (long)below(10) : gen_int(), chance(80) ? (long)(below(2) | (below(2) * O_NONBLOCK)) : gen_int()); break;
+    case 4: C2(SYS_timerfd_create, chance(80) ? (long)below(10) : gen_int(), chance(80) ? (long)(below(2) * O_NONBLOCK) : gen_int()); break;
+    case 5: { /* it_interval and it_value: small valid times, or garbage */
+            long long *t = (long long *)buf;
+            for (int k = 0; k < 4; k += 2) { t[k] = chance(80) ? (long long)below(2) : (long long)rnd(); t[k + 1] = chance(80) ? (long long)below(50000000) : (long long)rnd(); }
+            C4(SYS_timerfd_settime, gen_fd(), chance(80) ? (long)below(4) : gen_int(), chance(90) ? (long)buf : gen_ptr(), chance(50) ? 0 : (long)(scratch + 8000)); break; }
+    case 6: C2(SYS_timerfd_gettime, gen_fd(), chance(80) ? (long)(scratch + 8000) : gen_ptr()); break;
+    case 7: buf[0] = rnd(); buf[1] = rnd();
+            C4(SYS_signalfd4, chance(50) ? -1 : gen_fd(), chance(90) ? (long)buf : gen_ptr(), chance(90) ? 8 : gen_int(), chance(80) ? (long)(below(2) * O_NONBLOCK) : gen_int()); break;
+    case 8: switch (below(3)) {
+      case 0: C2(SYS_pidfd_open, gen_pid(), chance(80) ? 0 : gen_int()); break;
+      case 1: C4(SYS_pidfd_send_signal, gen_fd(), chance(70) ? 0 : 18 /* SIGCONT */, 0, chance(80) ? 0 : gen_int()); break;
+      default: C3(SYS_pidfd_getfd, gen_fd(), gen_fd(), chance(80) ? 0 : gen_int()); break;
+      }
+      break;
+    case 9: if (chance(60)) C2(SYS_memfd_create, chance(90) ? str_ptr("fuzz") : gen_ptr(), chance(80) ? (long)below(32) : gen_int());
+            else C3(SYS_fcntl, gen_fd(), chance(50) ? F_ADD_SEALS : F_GET_SEALS, chance(80) ? (long)below(64) : gen_int()); break;
+    case 10: switch (below(3)) {
+      case 0: C1(SYS_inotify_init1, chance(80) ? (long)(below(2) * O_NONBLOCK) : gen_int()); break;
+      case 1: C3(SYS_inotify_add_watch, gen_fd(), gen_attr_path(), chance(80) ? (long)(rnd() & (IN_ALL_EVENTS | IN_ONESHOT | IN_MASK_ADD | IN_ONLYDIR | IN_DONT_FOLLOW)) : gen_int()); break;
+      default: C2(SYS_inotify_rm_watch, gen_fd(), chance(80) ? (long)below(8) : gen_int()); break;
+      }
+      break;
+    case 11: { long name = chance(90) ? str_ptr(xnames[below(7)]) : gen_ptr();
+      long vlen = chance(80) ? (long)below(200) : gen_len();
+      switch (below(8)) {
+      case 0: C5(SYS_setxattr, gen_attr_path(), name, (long)(scratch + 9000), vlen, chance(80) ? (long)below(3) : gen_int()); break;
+      case 1: C5(SYS_fsetxattr, gen_fd(), name, (long)(scratch + 9000), vlen, below(3)); break;
+      case 2: C4(SYS_getxattr, gen_attr_path(), name, chance(80) ? (long)(scratch + 9000) : gen_ptr(), vlen); break;
+      case 3: C4(SYS_fgetxattr, gen_fd(), name, (long)(scratch + 9000), vlen); break;
+      case 4: C3(SYS_listxattr, gen_attr_path(), chance(80) ? (long)(scratch + 9000) : gen_ptr(), vlen); break;
+      case 5: C3(SYS_flistxattr, gen_fd(), (long)(scratch + 9000), vlen); break;
+      case 6: C2(SYS_removexattr, gen_attr_path(), name); break;
+      default: C5(SYS_lsetxattr, gen_attr_path(), name, (long)(scratch + 9000), vlen, 0); break;
+      }
+      break; }
+    case 12: C4(SYS_rseq, chance(70) ? (long)((usize)(scratch + 10000) & ~31ul) + 32 * (long)below(2) : gen_ptr(), chance(80) ? 32 : gen_len(), chance(80) ? (long)below(2) : gen_int(), chance(50) ? 0x53053053 : gen_int()); break;
+    default: { unsigned *h = (unsigned *)buf; h[0] = chance(80) ? below(140) : rnd();
+      if (chance(70)) C5(SYS_name_to_handle_at, gen_mut_dirfd(), gen_attr_path(), (long)h, (long)(scratch + 8000), chance(80) ? (long)(below(2) * AT_SYMLINK_FOLLOW) : gen_int());
+      else C3(SYS_open_by_handle_at, gen_fd(), (long)h, O_RDONLY); break; }
+    }
+    break;
+  }
   }
 }
 

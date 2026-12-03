@@ -73,7 +73,7 @@ static long dsp_read(struct file *f, u32 ubuf, u32 len) { (void)f; (void)ubuf; (
 static int dsp_poll(struct file *f, int add) {
   struct stream *s = of(f);
   int m = space(s) >= s->fragsize ? POLLOUT : 0;
-  if (!m && add) wq_add(&s->wq);
+  if (POLL_WAIT(add, !m)) wq_add(&s->wq);
   return m;
 }
 static long dsp_ioctl(struct file *f, u32 cmd, u32 arg) {

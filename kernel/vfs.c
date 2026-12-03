@@ -133,6 +133,7 @@ static struct inode *inode_alloc(u32 mode) {
 }
 static void inode_free(struct inode *i) {
   vfs_ninodes--;
+  if (lnx_ninodes) lnx_inode_free(i); /* memfd seals, extended attributes (kernel/lnxfd.c, xattr.c) */
   store_forget(i);
   if (i->owned) kfree(i->data);
   if (i->dir) kfree(i->dir->tab); /* the dirdata itself is part of the inode block */
@@ -386,6 +387,7 @@ struct inode *vfs_mknod_at(struct nameidata *nd, u32 mode, int *err) {
   else i->nlink = 1;
   dir_changed(dir);
   store_ns(1, dir, nd->last, nd->lastlen, i);
+  if (fsn_nwatch) fsnotify(dir, i, IN_CREATE, nd->last, nd->lastlen, 0);
   *err = 0;
   return i;
 }
@@ -422,6 +424,7 @@ int vfs_unlink_at(struct nameidata *nd, int rmdir) {
   if (e) return e;
   if ((dir->mode & S_ISVTX) && vfs_enforce >= 2 && cred()->fsuid && cred()->fsuid != i->uid && cred()->fsuid != dir->uid) return -EPERM;
   store_ns(2, dir, nd->last, nd->lastlen, i);
+  if (fsn_nwatch) fsnotify(dir, i, IN_DELETE, nd->last, nd->lastlen, 0); /* before the name and maybe the inode go */
   d_remove(nd->de);
   dir_changed(dir);
   drop_link(dir, i);
@@ -445,6 +448,7 @@ int vfs_link_at(struct inode *i, struct nameidata *nd) {
   vfs_changed(i);
   dir_changed(dir);
   store_ns(3, dir, nd->last, nd->lastlen, i);
+  if (fsn_nwatch) fsnotify(dir, i, IN_CREATE, nd->last, nd->lastlen, 0);
   return 0;
 }
 static int is_under(struct inode *d, struct inode *top) { /* d is top or below it */
@@ -498,6 +502,11 @@ int vfs_rename_nd(struct nameidata *f, struct nameidata *t, int flags) {
     i->ctime = old->ctime = now;
     vfs_changed(i); vfs_changed(old);
     dir_changed(odir); if (ndir != odir) dir_changed(ndir);
+    if (fsn_nwatch) { /* both names moved: two pairs of events, as Linux */
+      u32 c1 = fsn_cookie(), c2 = fsn_cookie();
+      fsnotify(odir, i, IN_MOVED_FROM, f->last, f->lastlen, c1); fsnotify(ndir, i, IN_MOVED_TO, t->last, t->lastlen, c1);
+      fsnotify(ndir, old, IN_MOVED_FROM, t->last, t->lastlen, c2); fsnotify(odir, old, IN_MOVED_TO, f->last, f->lastlen, c2);
+    }
     return 0;
   }
   if (old) {
@@ -520,6 +529,12 @@ int vfs_rename_nd(struct nameidata *f, struct nameidata *t, int flags) {
   vfs_changed(i);
   dir_changed(odir);
   if (ndir != odir) dir_changed(ndir);
+  if (fsn_nwatch) {
+    u32 c = fsn_cookie();
+    fsnotify(odir, i, IN_MOVED_FROM, f->last, f->lastlen, c);
+    fsnotify(ndir, i, IN_MOVED_TO, t->last, t->lastlen, c);
+    if (old && (S_ISDIR(old->mode) || old->nlink <= 1)) fsnotify(NULL, old, IN_DELETE_SELF, NULL, 0, 0); /* the name it had is taken */
+  }
   if (old) drop_link(ndir, old);
   return 0;
 }
@@ -570,6 +585,7 @@ int vfs_symlink_at(const char *target, struct nameidata *nd) {
   i->nlink = 1;
   dir_changed(dir);
   store_ns(1, dir, nd->last, nd->lastlen, i);
+  if (fsn_nwatch) fsnotify(dir, i, IN_CREATE, nd->last, nd->lastlen, 0);
   return 0;
 }
 int vfs_symlink(struct inode *base, const char *target, const char *path) {
@@ -759,6 +775,7 @@ static long reg_read(struct file *f, u32 ubuf, u32 len) {
   /* access time, "relatime" without the 24-hour rule: only when the file changed since
    * it was last read, so a read of an unchanged file never reads the clock */
   if (i->atime < i->mtime || i->atime < i->ctime) vfs_touch(i, 1);
+  if (fsn_nwatch) fsnotify(NULL, i, IN_ACCESS, NULL, 0, 0);
   return len;
 }
 static int reg_reserve(struct inode *i, u32 need) {
@@ -780,6 +797,7 @@ static long reg_write(struct file *f, u32 ubuf, u32 len) {
   if (f->flags & O_APPEND) f->off = i->size;
   if (!user_ok(ubuf, len)) return -EFAULT; /* before growing the file for nothing */
   if ((u64)f->off + len > 0xffffffffu) return -ENOSPC;
+  if (lnx_nsealed) { int e = lnx_seal_check(i, f->off + len, 1); if (e) return e; } /* a sealed memfd (kernel/lnxfd.c) */
   if (i->sflags & S_PERSIST_BIT) { long e = store_room(i, f->off + len); if (e) return e; } /* the browser's storage is full */
   if (reg_reserve(i, f->off + len)) return -ENOSPC;
   u32 lo = f->off;
@@ -789,6 +807,7 @@ static long reg_write(struct file *f, u32 ubuf, u32 len) {
   if (f->off > i->size) i->size = f->off;
   i->mtime = i->ctime = vfs_now();
   if (i->sflags) store_dirty(i, lo, f->off);
+  if (fsn_nwatch) fsnotify(NULL, i, IN_MODIFY, NULL, 0, 0);
   return len;
 }
 static int always_ready(struct file *f, int add) { (void)f; (void)add; return POLLIN | POLLOUT; }
@@ -802,12 +821,14 @@ const struct fops reg_lk_fops = {reg_read, reg_write, always_ready, reg_close, N
 const struct fops dir_fops = {NULL, NULL, always_ready, dir_close, NULL};
 int reg_truncate(struct inode *i, u32 size) {
   u32 old = i->size;
+  if (lnx_nsealed) { int e = lnx_seal_check(i, size, 0); if (e) return e; } /* a sealed memfd (kernel/lnxfd.c) */
   if (size > i->size && (i->sflags & S_PERSIST_BIT)) { long e = store_room(i, size); if (e) return e; }
   if (size > i->size) { if (reg_reserve(i, size)) return -ENOSPC; memset(i->data + i->size, 0, size - i->size); }
   i->size = size;
   i->mtime = i->ctime = vfs_now();
   if (i->sflags) store_dirty(i, size < old ? size : old, size > old ? size : old);
   else vfs_changed(i);
+  if (fsn_nwatch) fsnotify(NULL, i, IN_MODIFY, NULL, 0, 0);
   return 0;
 }
 

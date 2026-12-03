@@ -132,7 +132,7 @@ static long ev_read(struct file *f, u32 ubuf, u32 len) {
 }
 static int ev_poll(struct file *f, int add) {
   (void)f;
-  if (!ev_len && add) wq_add(&ev_wq);
+  if (POLL_WAIT(add, !ev_len)) wq_add(&ev_wq);
   return ev_len ? POLLIN : 0;
 }
 /* EVIOCGRAB: the window manager captures the mouse for a fullscreen window that asked for

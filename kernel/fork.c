@@ -41,6 +41,7 @@ long sys_pclone(int flags) {
     p->cloexec[i] = par->cloexec[i];
   }
   sig_fork_copy(p, par);
+  lnx_fork(p->pid, par->pid); /* rseq registration (kernel/lnxfd.c) */
   /* file system: credentials, umask, chroot and the program are copied; the child's record
    * locks generation is new, so POSIX record locks are not inherited (flock and OFD locks
    * belong to the open file, which the child shares) */
@@ -48,6 +49,7 @@ long sys_pclone(int flags) {
   int r = host_clone(par->pid, pid);
   if (r < 0) { /* undo; the child never ran and nobody saw its pid */
     vfs_proc_end(pid);
+    lnx_proc_free(pid);
     for (int i = 0; i < NFD; i++) if (p->fd[i]) { struct file *f = p->fd[i]; p->fd[i] = NULL; file_put(f); }
     inode_put(p->cwd);
     p->cwd = vfs_root;
@@ -116,6 +118,7 @@ long sys_execve(u32 upath, u32 uargv, u32 uenvp) {
   const char *base = strrchr(path, '/');
   strlcpy(cur->name, base ? base + 1 : path, sizeof cur->name);
   sig_exec_reset(cur);
+  lnx_exec(cur->pid); /* rseq registration ends (kernel/lnxfd.c) */
   vfs_proc_exec(cur->pid, exe); /* file system: /proc/PID/exe */
   vfs_exec_ids(cur->pid, exe); /* set-user-ID programs, saved ids */
   cur->in_sigsuspend = 0;

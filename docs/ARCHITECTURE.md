@@ -193,12 +193,16 @@ caller, outside the kernel:
 
 1. Kernel code that must wait adds the current process to a wait queue (`wq_add(&q)`)
    and returns `block(timeout_ms)`, which is `-ERESTARTSYS`. A wait queue (`waitq`) is a
-   64-bit mask of pids, which is why `NPROC` is 64.
+   64-bit mask of pids, which is why `NPROC` is 64. Bit 0 (pid 0 is never a process)
+   means "an epoll instance watches this queue" (`kernel/epoll.c`).
 2. The libc wrapper calls `host.block()`. The host asks the kernel for the timeout
    (`block_timeout(pid)`: negative = until woken, 0 = just yield, positive = milliseconds)
    and awaits a promise. JSPI suspends that program's whole wasm stack.
 3. Something changes: kernel code calls `wq_wake(&q)`, which calls `host.wake(pid)` for
-   every pid in the mask. The host resolves the promise; the stack resumes later.
+   every pid in the mask. The host resolves the promise; the stack resumes later. When
+   bit 0 is set it also calls `ep_woken(&q)`, which queues the epoll items watching that
+   queue; bit 0 stays set until `ep_woken` finds no watcher left. A queue nobody watches
+   costs nothing extra: `wq_wake` returns at once when the mask is 0.
 4. The wrapper calls the same system call again, from the start.
 
 Consequences every kernel author must respect:
@@ -493,8 +497,12 @@ The full reference for the file system is `docs/VFS-NOTES.md`; persistence is
   page are stored like any other user file.
 - `struct file` has reference counts, flags, an offset and a `struct fops`
   (`read write poll close ioctl`). Regular files, directories (`getdents64`), devices,
-  pipes, sockets and ptys all go through it. `poll(file, add_waiter)` returns the ready
-  mask and optionally registers the caller on the right wait queue.
+  pipes, sockets and ptys all go through it. `poll(file, add)` returns the ready mask.
+  With `add` 1 (ppoll, blocking callers) it registers the caller on the queues of what is
+  not ready; with `add` 2 (epoll) it names every queue that can change the answer, ready or
+  not, and epoll captures them through `wq_sink` instead of adding a pid. A poll method
+  writes this as `if (POLL_WAIT(add, notready)) wq_add(&q);`. A new kind of file needs
+  only that to work with ppoll, select and epoll. Details: `docs/syscalls/linux-only.md`.
 - `getdents64` with a buffer too small for the next entry is `EINVAL`, as on Linux.
   `renameat` honours both directory descriptors; renaming onto a name `.` or `..` is
   `EINVAL`. `pread64`/`pwrite64` check the access mode like `read`/`write`.

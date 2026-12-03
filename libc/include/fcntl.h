@@ -17,4 +17,7 @@ int fcntl(int, int, ...);
 int creat(const char *, mode_t);
 int fallocate(int, int, off_t, off_t);
 int posix_fallocate(int, off_t, off_t);
+/* file handles (Linux); struct file_handle and MAX_HANDLE_SZ come from abi/abi.h */
+int name_to_handle_at(int dirfd, const char *path, struct file_handle *handle, int *mount_id, int flags);
+int open_by_handle_at(int mount_fd, struct file_handle *handle, int flags);
 #endif
