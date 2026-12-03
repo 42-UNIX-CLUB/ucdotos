@@ -8,8 +8,8 @@ listed at the end; read the ones that match your task before changing anything.
 UC.OS ("UC dot OS", UNIX CLUB dot OS) is an operating system written from scratch in C
 that runs in a web browser. It belongs to the 42 UNIX Club, a student club at 42 Lisboa
 about the UNIX philosophy and "ricing" (customizing how a system looks). The repo is
-https://github.com/42-UNIX-CLUB/ucdotos. Three people work on it, each with their own
-Claude Code session.
+https://github.com/FT-UNIX/ucdotos (moved from 42-UNIX-CLUB/ucdotos; GitHub redirects the
+old address). Three people work on it, each with their own Claude Code session.
 
 It is not a Linux port and not an emulator. The kernel is one WebAssembly module. Every
 program is its own WebAssembly module with its own memory. A system call is a direct
