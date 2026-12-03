@@ -161,6 +161,10 @@ exit_group nanosleep clock_gettime sched_yield kill uname getpid getppid getuid 
 setpgid getpgid setsid socket bind listen accept connect getsockname getpeername sendto
 recvfrom setsockopt getsockopt shutdown wait4 getrandom`
 
+Clocks, sleeps and timers (`kernel/time.c`, docs/syscalls/time.md): `clock_gettime
+clock_getres clock_settime clock_nanosleep nanosleep gettimeofday settimeofday adjtimex
+clock_adjtime timer_create timer_settime timer_gettime timer_getoverrun timer_delete`.
+
 Private calls (Linux has no equivalent):
 
 | Number | Name | Meaning |

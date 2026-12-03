@@ -10,10 +10,15 @@ static struct ktimer *timers;
 static double armed_for = -1; /* the deadline the host currently holds, -1 none */
 static int firing;
 
+/* Asking the host for a timeout costs a call into JavaScript (clearTimeout and setTimeout,
+ * most of the 0.8 us a timer_settime took). When the earliest deadline moved later (a timer
+ * pushed back or cancelled), the timeout the host holds is kept: it fires early once,
+ * timer_fire finds nothing due and asks for the right time then. */
 static void rearm(void) {
   if (firing) return;
   double due = timers ? timers->due : -1;
   if (due == armed_for) return;
+  if (armed_for >= 0 && (due < 0 || due > armed_for)) return; /* the host will call early: fine */
   armed_for = due;
   if (due < 0) { host_timer(-1); return; }
   double ms = due - host_now();

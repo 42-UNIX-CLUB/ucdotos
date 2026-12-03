@@ -89,26 +89,6 @@ static long sys_pipe2(u32 ufds, int flags) {
   cur->cloexec[fds[0]] = cur->cloexec[fds[1]] = !!(flags & O_CLOEXEC);
   return 0;
 }
-static long sys_nanosleep(u32 ureq) {
-  double now = host_now();
-  if (cur->sleep_until == 0) {
-    struct timespec ts;
-    if (copy_from_user(&ts, ureq, sizeof ts)) return -EFAULT;
-    if (ts.tv_sec < 0 || ts.tv_nsec < 0 || ts.tv_nsec >= 1000000000) return -EINVAL;
-    cur->sleep_until = now + (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
-  }
-  if (now >= cur->sleep_until) { cur->sleep_until = 0; return 0; }
-  return block(cur->sleep_until - now);
-}
-static long sys_clock_gettime(int clk, u32 uts) {
-  double ms = clk == CLOCK_REALTIME ? host_epoch() : host_now();
-  if (clk == CLOCK_PROCESS_CPUTIME_ID) ms = cur->cpu_ms + (cur->resumed_at > 0 ? ms - cur->resumed_at : 0);
-  else if (clk != CLOCK_REALTIME && clk != CLOCK_MONOTONIC) return -EINVAL;
-  struct timespec ts;
-  ts.tv_sec = (s64)(ms / 1000.0);
-  ts.tv_nsec = (long)((ms - (double)ts.tv_sec * 1000.0) * 1e6);
-  return copy_to_user(uts, &ts, sizeof ts);
-}
 static long sys_uname(u32 ubuf) {
   struct utsname u;
   memset(&u, 0, sizeof u);
@@ -274,8 +254,10 @@ static __attribute__((noinline)) long syscall_slow(long nr, long a, long b, long
   case SYS_sysinfo: return sys_sysinfo(a);
   case SYS_ioctl: { struct file *fl = fd_get(a); return !fl ? -EBADF : fl->ops->ioctl ? fl->ops->ioctl(fl, b, c) : -ENOTTY; }
   case SYS_ppoll: return sys_ppoll(a, b, c);
-  case SYS_nanosleep: return sys_nanosleep(a);
-  case SYS_clock_gettime: return sys_clock_gettime(a, b);
+  case SYS_nanosleep: case SYS_clock_gettime: case SYS_clock_getres: case SYS_clock_settime: case SYS_clock_nanosleep:
+  case SYS_gettimeofday: case SYS_settimeofday: case SYS_adjtimex: case SYS_clock_adjtime:
+  case SYS_timer_create: case SYS_timer_settime: case SYS_timer_gettime: case SYS_timer_getoverrun: case SYS_timer_delete:
+    return time_syscall(nr, a, b, c, d); /* kernel/time.c */
   case SYS_sched_yield: return 0;
   case SYS_uname: return sys_uname(a);
   case SYS_getrandom: return sys_getrandom(a, b);

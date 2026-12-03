@@ -94,7 +94,7 @@ Chromium is needed only for `tools/browser.mjs`.
 make B=build-NAME                 # kernel, libc, every program, initrd. ALWAYS pass your own B=
 make B=build-NAME PROGS="sh ls"   # only these programs go in the image (others may be mid-edit)
 make B=build-NAME dist            # build-NAME/dist: static folder for any web server
-make B=build-NAME test            # kernel, C library, uconf, shell, sound, network, router and platform suites; fails if any check fails
+make B=build-NAME test            # kernel, C library, uconf, time, shell, sound, network, router and platform suites; fails if any check fails
 
 node tools/run.mjs  --build=build-NAME --init=/bin/ktest            # console only, for tests
 node tools/shot.mjs --build=build-NAME --script=tools/tests/desktop.mjs   # headless, PNG screenshots
@@ -112,6 +112,7 @@ The suites that must stay green (counts as of 2026-11-27):
 | Network | `node tools/run.mjs --init=/bin/nettest` | 89 checks, 0 failed |
 | Router | `node tools/tests/router-http.mjs` | 24 checks, 0 failed |
 | Dotfile parser | `node tools/run.mjs --init=/bin/uconftest` | 66 checks, 0 failed |
+| Time (clocks, timers, zones) | `node tools/run.mjs --init=/bin/timetest` | 116 checks, 0 failed |
 | Platform link (offline) | `node tools/tests/platform-local.mjs` | 27 checks, 0 failed |
 | Desktop | `node tools/shot.mjs --script=tools/tests/desktop.mjs` | look at the 6 screenshots |
 
@@ -164,6 +165,7 @@ Component suites (terminal, window manager, editor, htop, fetch, Doom) are liste
 | `docs/DECISIONS.md` | before proposing anything: what the owners decided, what was assumed, what is still open |
 | `docs/STATUS.md` | to know what works today, what is broken, what is not built, and what is in flight |
 | `docs/SOUND.md` | you touch sound: `/dev/dsp`, `audiod`, the audio thread |
+| `docs/syscalls/time.md` | you touch clocks, sleeps, timers or time zones (`kernel/time.c`, `kernel/timer.c`, `libc/src/tz.c`) |
 | `docs/NETWORKING.md` | you touch the network: what the router reaches, what a full connection still needs |
 | `docs/PERFORMANCE.md` | you measure or quote speed |
 | `docs/WORKER-PROCESSES.md` | you work on running processes off the main thread (study and prototypes; no design chosen) |

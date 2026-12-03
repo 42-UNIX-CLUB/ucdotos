@@ -138,6 +138,7 @@ export async function boot({ kernel, initrd, cmdline = '', screen = null, log = 
   yieldChannel.port1.onmessage = () => {
     turn();
     if (sleepers.size) { const now = performance.now(); for (const S of sleepers) if (S.deadline <= now) S.fire(); }
+    if (kdue >= 0 && performance.now() >= kdue) kfire(); // the kernel's timer, for the same reason
     const f = yieldQueue.shift();
     if (f) f();
     if (!yieldQueue.length && port.unref) port.unref(); // Node: do not keep the process alive when idle
@@ -157,7 +158,7 @@ export async function boot({ kernel, initrd, cmdline = '', screen = null, log = 
   let k, table;
   const mem = () => new Uint8Array(k.memory.buffer);
   const rnd = new Uint32Array(1);
-  let ktimer = 0, kgen = 0;
+  let ktimer = 0, kgen = 0, kdue = -1, kfire = null; // kdue: when the kernel's timer is due (-1 none)
 
   function stop(P) {              // let a parked stack unwind
     P.dead = true;
@@ -188,12 +189,16 @@ export async function boot({ kernel, initrd, cmdline = '', screen = null, log = 
     ...hostnet(() => k, net),
     // The kernel's timers (TCP retransmission, loopback delivery): call timer_fire in ms
     // milliseconds, 0 = on the next turn of the event loop, <0 = cancel. One at a time.
+    // A process that keeps yielding would starve a setTimeout (see sleepers), so each yield
+    // also fires the kernel's timer when it is due.
     timer(ms) {
       clearTimeout(ktimer);
       const g = ++kgen;
+      kdue = -1;
       if (ms < 0) return;
-      const fire = () => { if (g === kgen) k.timer_fire(); };
-      if (ms === 0) yieldTask(fire); else ktimer = setTimeout(() => { turn(); fire(); }, ms);
+      const fire = () => { if (g === kgen) { kgen++; kdue = -1; clearTimeout(ktimer); k.timer_fire(); } };
+      if (ms === 0) yieldTask(fire);
+      else { kdue = performance.now() + ms; kfire = fire; ktimer = setTimeout(() => { turn(); fire(); }, ms); }
     },
     clip_out(p, n, flags) {
       if (flags & 1) clipParts = [];

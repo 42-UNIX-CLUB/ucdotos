@@ -58,12 +58,13 @@ pid_t getppid(void) { return __syscall0(SYS_getppid); }
 uid_t getuid(void) { return __syscall0(SYS_getuid); }
 pid_t waitpid(pid_t pid, int *status, int options) { return __sysret(__syscall4(SYS_wait4, pid, status, options, 0)); }
 pid_t wait(int *status) { return waitpid(-1, status, 0); }
-int nanosleep(const struct timespec *req, struct timespec *rem) { (void)rem; return __sysret(__syscall2(SYS_nanosleep, req, 0)); }
+int nanosleep(const struct timespec *req, struct timespec *rem) { return __sysret(__syscall2(SYS_nanosleep, req, rem)); }
 int usleep(unsigned us) { struct timespec ts = {us / 1000000, (us % 1000000) * 1000}; return nanosleep(&ts, 0); }
-unsigned sleep(unsigned s) { struct timespec ts = {s, 0}; nanosleep(&ts, 0); return 0; }
+/* the seconds left when a signal handler cut the sleep short, rounded up, as glibc */
+unsigned sleep(unsigned s) { struct timespec ts = {s, 0}, rem; return nanosleep(&ts, &rem) == 0 ? 0 : (unsigned)rem.tv_sec + (rem.tv_nsec > 0); }
 int clock_gettime(int clk, struct timespec *ts) { return __sysret(__syscall2(SYS_clock_gettime, clk, ts)); }
 time_t time(time_t *t) { struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts); if (t) *t = ts.tv_sec; return ts.tv_sec; }
-clock_t clock(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (clock_t)(ts.tv_sec * 1000000 + ts.tv_nsec / 1000); }
+clock_t clock(void) { struct timespec ts; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts); return (clock_t)(ts.tv_sec * 1000000 + ts.tv_nsec / 1000); } /* processor time, as C says */
 int poll(struct pollfd *fds, unsigned long n, int ms) {
   struct timespec ts = {ms / 1000, (ms % 1000) * 1000000L};
   return __sysret(__syscall3(SYS_ppoll, fds, n, ms < 0 ? 0 : (long)&ts));

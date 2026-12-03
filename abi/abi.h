@@ -265,6 +265,56 @@ struct sysinfo {
 #define CLOCK_REALTIME 0
 #define CLOCK_MONOTONIC 1
 #define CLOCK_PROCESS_CPUTIME_ID 2 /* time this process has spent running */
+/* --- time: the other clocks, POSIX timers, adjtimex (kernel/time.c, docs/syscalls/time.md) --- */
+#define CLOCK_THREAD_CPUTIME_ID 3 /* one thread per process: the process clock */
+#define CLOCK_MONOTONIC_RAW 4
+#define CLOCK_REALTIME_COARSE 5
+#define CLOCK_MONOTONIC_COARSE 6
+#define CLOCK_BOOTTIME 7
+#define CLOCK_REALTIME_ALARM 8
+#define CLOCK_BOOTTIME_ALARM 9
+#define CLOCK_TAI 11
+/* a CPU clock of another process: ((~pid) << 3) | which, which 0 PROF, 1 VIRT, 2 SCHED;
+ * bit 2 makes it a thread clock (Linux's CPUCLOCK_* encoding) */
+#define CLOCK_CPU_MAKE(pid, which) ((int)((~(unsigned)(pid)) << 3) | (which))
+#define TIMER_ABSTIME 1
+#define SYS_timer_create 107
+#define SYS_timer_gettime 108
+#define SYS_timer_getoverrun 109
+#define SYS_timer_settime 110
+#define SYS_timer_delete 111
+#define SYS_clock_settime 112
+#define SYS_clock_getres 114
+#define SYS_clock_nanosleep 115
+#define SYS_gettimeofday 169
+#define SYS_settimeofday 170
+#define SYS_adjtimex 171
+#define SYS_clock_adjtime 266
+#define SIGEV_SIGNAL 0
+#define SIGEV_NONE 1
+#define SIGEV_THREAD 2
+#define SIGEV_THREAD_ID 4
+#define SI_TIMER (-2)
+struct k_sigevent {    /* Linux's struct sigevent on a 32-bit machine: 64 bytes */
+  u32 value;           /* sigev_value */
+  int signo, notify;
+  int tid;             /* SIGEV_THREAD_ID */
+  int pad[12];
+};
+struct k_itimerspec { struct timespec interval, value; };
+struct k_timex {       /* Linux's struct __kernel_timex: every field 64 bits wide, 208 bytes */
+  u32 modes; int pad0;
+  s64 offset, freq, maxerror, esterror;
+  int status; int pad1;
+  s64 constant, precision, tolerance;
+  s64 time_sec, time_usec;
+  s64 tick, ppsfreq, jitter;
+  int shift; int pad2;
+  s64 stabil, jitcnt, calcnt, errcnt, stbcnt;
+  int tai;
+  int pad3[11];
+};
+#define ADJ_OFFSET_SS_READ 0xa001
 #define WNOHANG 1
 
 /* --- sound: OSS, Linux's original sound interface (include/uapi/linux/soundcard.h) ---

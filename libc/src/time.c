@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-/* Calendar time. The system clock is UTC and there are no time zones, so
- * localtime is gmtime. */
+/* Calendar time. The system clock is UTC; localtime and mktime follow the time zone
+ * (libc/src/tz.c). */
 #include <time.h>
 #include <string.h>
 #include <stdio.h>
@@ -34,11 +34,21 @@ struct tm *gmtime_r(const time_t *t, struct tm *tm) {
   tm->tm_year = (int)(y - 1900); tm->tm_mon = m - 1; tm->tm_mday = d;
   tm->tm_yday = ydays[leap(y)][m - 1] + d - 1;
   tm->tm_isdst = 0;
+  tm->tm_gmtoff = 0;
+  tm->tm_zone = "UTC";
   return tm;
 }
-struct tm *localtime_r(const time_t *t, struct tm *tm) { return gmtime_r(t, tm); }
+void __tz_at(long long t, long *off, int *isdst, const char **name);
+struct tm *localtime_r(const time_t *t, struct tm *tm) {
+  long off; int dst; const char *name;
+  __tz_at(*t, &off, &dst, &name);
+  time_t lt = *t + off;
+  gmtime_r(&lt, tm);
+  tm->tm_isdst = dst; tm->tm_gmtoff = off; tm->tm_zone = name;
+  return tm;
+}
 struct tm *gmtime(const time_t *t) { static struct tm tm; return gmtime_r(t, &tm); }
-struct tm *localtime(const time_t *t) { static struct tm tm; return gmtime_r(t, &tm); }
+struct tm *localtime(const time_t *t) { static struct tm tm; return localtime_r(t, &tm); }
 time_t timegm(struct tm *tm) {
   long long mon = tm->tm_mon, y = tm->tm_year + 1900LL + mon / 12;
   mon %= 12;
@@ -47,7 +57,42 @@ time_t timegm(struct tm *tm) {
   gmtime_r(&t, tm); /* normalizes the fields, as mktime must */
   return t;
 }
-time_t mktime(struct tm *tm) { return timegm(tm); }
+/* Local broken-down time to seconds. The offsets in force 14 hours before and after the
+ * guess are the only ones that can apply; each is tried. An hour that happens twice (the
+ * clocks go back) is resolved by tm_isdst when it is 0 or positive, else standard time
+ * wins; a time inside a gap (the clocks go forward) is read with the offset tm_isdst asks
+ * for, else moved forward by the gap; a tm_isdst that contradicts the zone shifts the
+ * result by the zone's other offset. All as glibc (checked against it, 2026-12-01). */
+int __tz_alt(long long t, int dst, long *off);
+time_t mktime(struct tm *tm) {
+  int want = tm->tm_isdst;
+  struct tm c = *tm;
+  time_t local = timegm(&c); /* normalised fields, read as if they were UTC */
+  long cand[2], o; int cdst[2], d; const char *n;
+  __tz_at(local - 14 * 3600, &cand[0], &cdst[0], &n);
+  __tz_at(local + 14 * 3600, &cand[1], &cdst[1], &n);
+  time_t found[2]; int fdst[2], nf = 0;
+  for (int i = 0; i < 2; i++) {
+    if (i == 1 && cand[1] == cand[0] && cdst[1] == cdst[0]) break;
+    time_t u = local - cand[i];
+    __tz_at(u, &o, &d, &n);
+    if (o == cand[i]) { found[nf] = u; fdst[nf++] = d; }
+  }
+  time_t t;
+  if (nf == 0) { /* in a gap */
+    t = local - cand[0];
+    if (want >= 0) for (int i = 0; i < 2; i++) if (cdst[i] == (want > 0)) { t = local - cand[i]; break; }
+  } else if (nf == 2) { /* an hour that happens twice: tm_isdst decides, else standard time */
+    int pick = fdst[0] ? 1 : 0;
+    if (want >= 0) pick = fdst[0] == (want > 0) ? 0 : 1;
+    t = found[pick];
+  } else {
+    t = found[0];
+    if (want >= 0 && fdst[0] != (want > 0) && __tz_alt(t, want > 0, &o)) t = local - o; /* as glibc: shift by the other offset */
+  }
+  localtime_r(&t, tm);
+  return t;
+}
 double difftime(time_t a, time_t b) { return (double)(a - b); }
 
 static const char *const wday_name[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
@@ -59,7 +104,8 @@ char *asctime_r(const struct tm *tm, char *buf) {
   return buf;
 }
 char *asctime(const struct tm *tm) { static char buf[32]; return asctime_r(tm, buf); }
-char *ctime(const time_t *t) { struct tm tm; return asctime(gmtime_r(t, &tm)); }
+char *ctime(const time_t *t) { struct tm tm; return asctime(localtime_r(t, &tm)); }
+char *ctime_r(const time_t *t, char *buf) { struct tm tm; return asctime_r(localtime_r(t, &tm), buf); }
 
 /* ISO 8601 week number and week-based year */
 static int iso_week(const struct tm *tm, int *year) {
@@ -111,7 +157,7 @@ size_t strftime(char *s, size_t max, const char *fmt, const struct tm *tm) {
       case 'P': add = tm->tm_hour < 12 ? "am" : "pm"; break;
       case 'r': strftime(tmp, sizeof tmp, "%I:%M:%S %p", tm); break;
       case 'R': strftime(tmp, sizeof tmp, "%H:%M", tm); break;
-      case 's': { struct tm c = *tm; snprintf(tmp, sizeof tmp, "%lld", (long long)timegm(&c)); break; }
+      case 's': { struct tm c = *tm; snprintf(tmp, sizeof tmp, "%lld", (long long)mktime(&c)); break; }
       case 'S': snprintf(tmp, sizeof tmp, "%02d", tm->tm_sec); break;
       case 't': add = "\t"; break;
       case 'T': strftime(tmp, sizeof tmp, "%H:%M:%S", tm); break;
@@ -124,8 +170,8 @@ size_t strftime(char *s, size_t max, const char *fmt, const struct tm *tm) {
       case 'X': strftime(tmp, sizeof tmp, "%H:%M:%S", tm); break;
       case 'y': snprintf(tmp, sizeof tmp, "%02d", (tm->tm_year + 1900) % 100); break;
       case 'Y': snprintf(tmp, sizeof tmp, "%d", tm->tm_year + 1900); break;
-      case 'z': add = "+0000"; break;
-      case 'Z': add = "UTC"; break;
+      case 'z': { long o = tm->tm_gmtoff, a = o < 0 ? -o : o; snprintf(tmp, sizeof tmp, "%c%02ld%02ld", o < 0 ? '-' : '+', a / 3600, a / 60 % 60); break; }
+      case 'Z': add = tm->tm_zone ? tm->tm_zone : tzname[tm->tm_isdst > 0]; break;
       case '%': add = "%"; break;
       case 0: fmt--; add = ""; break;
       default: snprintf(tmp, sizeof tmp, "%%%c", *fmt);

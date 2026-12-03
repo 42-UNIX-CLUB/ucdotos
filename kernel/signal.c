@@ -94,6 +94,7 @@ int sig_kicked(long nr) {
   if (nr == SYS_sigtake) { sig_kick(p); return 0; }
   if (p->eintr_next) { /* this is the retry of a call a handler interrupted */
     p->eintr_next = 0;
+    time_sleep_eintr(p); /* a relative sleep reports the time left */
     p->sleep_until = 0;
     if (p->in_sigsuspend) { p->sig_blocked = p->sig_saved_mask; p->in_sigsuspend = 0; }
     p->kick_ret = -EINTR;
@@ -107,6 +108,7 @@ int sig_kicked(long nr) {
     return 1;
   }
   if (deliverable(p)) {
+    time_sleep_interrupted(p); /* a sleep notes the time it has left, before the handlers */
     p->nsys--; /* the call is made again after the handlers */
     if (p->blk_signal) { p->in_delivery = p->blk_signal; p->blk_signal = 0; }
     p->block_ms = -2; /* the host returns at once: no waiting */
@@ -239,7 +241,8 @@ static void ms_to_tv(double ms, s64 *sec, long *usec) {
   *usec = (long)((ms - (double)*sec * 1000.0) * 1000.0);
 }
 static long sys_getitimer(int which, u32 uval) {
-  if (which != 0) return -EINVAL; /* only ITIMER_REAL */
+  if (which == 1 || which == 2) return time_getitimer_cpu(which, uval); /* ITIMER_VIRTUAL, ITIMER_PROF: kernel/time.c */
+  if (which != 0) return -EINVAL;
   struct k_itimerval v;
   memset(&v, 0, sizeof v);
   if (cur->alarm_at) ms_to_tv(cur->alarm_at - host_now(), &v.value_sec, &v.value_usec);
@@ -247,6 +250,7 @@ static long sys_getitimer(int which, u32 uval) {
   return copy_to_user(uval, &v, sizeof v);
 }
 static long sys_setitimer(int which, u32 unew, u32 uold) {
+  if (which == 1 || which == 2) return time_setitimer_cpu(which, unew, uold); /* kernel/time.c */
   if (which != 0) return -EINVAL;
   struct k_itimerval v;
   if (copy_from_user(&v, unew, sizeof v)) return -EFAULT;

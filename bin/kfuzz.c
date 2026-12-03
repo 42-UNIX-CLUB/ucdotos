@@ -461,6 +461,49 @@ static void macro(void) {
   }
 }
 
+/* a clock id: mostly a real one, sometimes a CPU clock of some pid, sometimes garbage */
+static long gen_clock(void) {
+  if (chance(70)) return below(12);
+  if (chance(50)) return CLOCK_CPU_MAKE(below(70), below(8)) | (int)(below(2) << 2);
+  return gen_int();
+}
+static void time_call(void) {
+  struct k_itimerspec *v = (struct k_itimerspec *)(scratch + 58000);
+  struct k_sigevent *ev = (struct k_sigevent *)(scratch + 57000);
+  switch (below(9)) {
+  case 0: C2(SYS_clock_gettime, gen_clock(), gen_ptr()); break;
+  case 1: C2(SYS_clock_getres, gen_clock(), chance(20) ? 0 : gen_ptr()); break;
+  case 2: C2(SYS_clock_settime, gen_clock(), chance(50) ? gen_timespec() : gen_ptr()); break;
+  case 3: C2(chance(50) ? SYS_gettimeofday : SYS_settimeofday, gen_ptr(), chance(50) ? 0 : gen_ptr()); break;
+  case 4: { /* adjtimex: mostly a read, sometimes modes */
+    struct k_timex *tx = (struct k_timex *)(scratch + 56000);
+    memset(tx, 0, sizeof *tx);
+    tx->modes = chance(60) ? 0 : chance(50) ? 0xa001 : (u32)gen_int();
+    if (chance(50)) C1(SYS_adjtimex, chance(90) ? (long)tx : gen_ptr()); else C2(SYS_clock_adjtime, gen_clock(), chance(90) ? (long)tx : gen_ptr());
+    break;
+  }
+  case 5: { /* timer_create: real signals with handlers, ignored ones, SIGEV_NONE, garbage */
+    memset(ev, 0, sizeof *ev);
+    ev->notify = chance(80) ? (int)below(5) : gen_int();
+    ev->signo = chance(80) ? (chance(50) ? 10 /* SIGUSR1 */ : (int)below(66)) : gen_int();
+    ev->tid = chance(70) ? getpid() : gen_int();
+    C3(SYS_timer_create, gen_clock(), chance(20) ? 0 : chance(90) ? (long)ev : gen_ptr(), chance(90) ? (long)(scratch + 56900) : gen_ptr());
+    break;
+  }
+  case 6: { /* timer_settime: short values and intervals, huge ones, invalid ones */
+    memset(v, 0, sizeof *v);
+    v->value.tv_nsec = (long)below(4000000);
+    if (chance(40)) v->interval.tv_nsec = chance(10) ? 1 : (long)below(4000000);
+    if (chance(5)) v->value.tv_sec = 1ll << 40;
+    if (chance(5)) v->value.tv_nsec = 1000000000;
+    if (chance(5)) v->interval.tv_sec = -1;
+    C4(SYS_timer_settime, chance(90) ? (long)below(4) : gen_int(), chance(80) ? 0 : chance(50) ? 1 : gen_int(), chance(90) ? (long)v : gen_ptr(), chance(50) ? 0 : gen_ptr());
+    break;
+  }
+  case 7: if (chance(50)) C2(SYS_timer_gettime, chance(90) ? (long)below(4) : gen_int(), gen_ptr()); else C1(SYS_timer_getoverrun, chance(90) ? (long)below(4) : gen_int()); break;
+  case 8: C1(SYS_timer_delete, chance(90) ? (long)below(4) : gen_int()); break;
+  }
+}
 static void one_call(void) {
   if (chance(15)) { macro(); return; }
   long len, n;
@@ -493,8 +536,8 @@ static void one_call(void) {
   case 17: C4(SYS_renameat, gen_mut_dirfd(), gen_mut_path(), gen_mut_dirfd(), gen_mut_path()); break;
   case 18: C2(SYS_ftruncate, gen_fd(), chance(80) ? (long)below(70000) : fsize(gen_int())); break;
   case 19: { long p = gen_pollfds(&n); C3(SYS_ppoll, p, n, chance(30) ? 0 : gen_timespec()); break; }
-  case 20: C1(SYS_nanosleep, gen_timespec()); break;
-  case 21: C2(SYS_clock_gettime, chance(80) ? below(4) : gen_int(), gen_ptr()); break;
+  case 20: if (chance(50)) C2(SYS_nanosleep, gen_timespec(), chance(50) ? (long)(scratch + 59000) : gen_ptr()); else C4(SYS_clock_nanosleep, gen_clock(), chance(70) ? 0 : chance(50) ? 1 : gen_int(), gen_timespec(), gen_ptr()); break;
+  case 21: time_call(); break; /* clocks, POSIX timers, adjtimex (kernel/time.c) */
   case 22: C0(SYS_sched_yield); break;
   case 23: C1(SYS_uname, gen_ptr()); break;
   case 24: C0(SYS_getpid); C0(SYS_getppid); C0(SYS_getuid); break;

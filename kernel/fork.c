@@ -116,6 +116,7 @@ long sys_execve(u32 upath, u32 uargv, u32 uenvp) {
   const char *base = strrchr(path, '/');
   strlcpy(cur->name, base ? base + 1 : path, sizeof cur->name);
   sig_exec_reset(cur);
+  time_proc_exec(cur); /* POSIX timers do not survive execve */
   vfs_proc_exec(cur->pid, exe); /* file system: /proc/PID/exe */
   vfs_exec_ids(cur->pid, exe); /* set-user-ID programs, saved ids */
   cur->in_sigsuspend = 0;

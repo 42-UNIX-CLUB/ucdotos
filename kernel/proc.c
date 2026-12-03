@@ -162,6 +162,7 @@ void proc_exit(struct proc *p, int code) {
   }
   for (int i = 0; i < NFD; i++) if (p->fd[i]) { struct file *f = p->fd[i]; p->fd[i] = NULL; file_put(f); }
   locks_proc_end(); /* file system: its record locks go with it, and waiters wake */
+  time_proc_end(p); /* its POSIX timers */
   if (p->state != P_ZOMBIE) return; /* its parent died meanwhile and it was reaped */
   struct proc *parent = (p->ppid > 0) ? &procs[p->ppid] : NULL;
   /* a parent that ignores SIGCHLD (or set SA_NOCLDWAIT) does not get zombies, as on Linux */
@@ -206,7 +207,9 @@ EXPORT(proc_attach) void proc_attach(int pid, copy_fn in, copy_fn out, size_fn p
   procs[pid].copy_in = in; procs[pid].copy_out = out; procs[pid].mem_pages = pages;
 }
 /* the host reports how long the process ran since it was last resumed */
-EXPORT(proc_account) void proc_account(int pid, double ms) { procs[pid].cpu_ms += ms; }
+/* resumed_at goes to 0 while the process is parked, so the CPU clock read from elsewhere
+ * (a timer, another process) does not count the stretch just reported twice */
+EXPORT(proc_account) void proc_account(int pid, double ms) { procs[pid].cpu_ms += ms; procs[pid].resumed_at = 0; time_cpu_account(pid); /* CPU-time timers: kernel/time.c */ }
 EXPORT(proc_resumed) void proc_resumed(int pid, double now) { procs[pid].resumed_at = now; }
 EXPORT(block_timeout) double block_timeout(int pid) {
   double t = procs[pid].block_ms;

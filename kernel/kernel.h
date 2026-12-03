@@ -297,6 +297,15 @@ long sig_pipe(void); /* a write found no reader: SIGPIPE to the writer; returns 
 long sys_pclone(int flags);
 long sys_execve(u32 upath, u32 uargv, u32 uenvp);
 long sys_signal_call(long nr, long a, long b, long c, long d);
+/* clocks, sleeps, POSIX timers: kernel/time.c */
+long time_syscall(long nr, long a, long b, long c, long d);
+void time_sleep_eintr(struct proc *p); /* a sleep fails with EINTR: report the time left */
+void time_sleep_interrupted(struct proc *p); /* a signal interrupts a sleep: note the time left */
+void time_proc_end(struct proc *p);    /* exit: its timers go */
+void time_proc_exec(struct proc *p);   /* execve: the POSIX timers go, interval timers stay */
+void time_cpu_account(int pid);        /* the host reported more CPU time for pid */
+long time_getitimer_cpu(int which, u32 uval);           /* ITIMER_VIRTUAL, ITIMER_PROF */
+long time_setitimer_cpu(int which, u32 unew, u32 uold);
 long sys_kill2(int pid, int sig);
 int tty_sig_leader(struct proc *p, int sig); /* Ctrl-C to a session leader with the default action: set intr instead */
 int pipe_create(struct file **r, struct file **w);
