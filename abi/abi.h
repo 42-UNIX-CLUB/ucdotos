@@ -700,4 +700,86 @@ struct k_msghdr {        /* Linux's struct msghdr on a 32-bit machine */
   u32 name, namelen, iov, iovlen, control, controllen, flags;
 };
 
+/* --- processes and resources (kernel/resource.c; Linux generic numbers and values) --- */
+#define SYS_personality 92
+#define SYS_waitid 95
+#define SYS_sched_setparam 118
+#define SYS_sched_setscheduler 119
+#define SYS_sched_getscheduler 120
+#define SYS_sched_getparam 121
+#define SYS_sched_setaffinity 122
+#define SYS_sched_getaffinity 123
+#define SYS_sched_get_priority_max 125
+#define SYS_sched_get_priority_min 126
+#define SYS_sched_rr_get_interval 127
+#define SYS_setpriority 140
+#define SYS_getpriority 141
+#define SYS_times 153
+#define SYS_getsid 156
+#define SYS_getrlimit 163
+#define SYS_setrlimit 164
+#define SYS_getrusage 165
+#define SYS_prctl 167
+#define SYS_prlimit64 261
+/* waitid */
+#define P_ALL 0
+#define P_PID 1
+#define P_PGID 2
+#define WSTOPPED 2
+#define WEXITED 4
+#define WNOWAIT 0x01000000
+/* resource limits */
+#define RLIMIT_CPU 0
+#define RLIMIT_FSIZE 1
+#define RLIMIT_DATA 2
+#define RLIMIT_STACK 3
+#define RLIMIT_CORE 4
+#define RLIMIT_RSS 5
+#define RLIMIT_NPROC 6
+#define RLIMIT_NOFILE 7
+#define RLIMIT_MEMLOCK 8
+#define RLIMIT_AS 9
+#define RLIMIT_LOCKS 10
+#define RLIMIT_SIGPENDING 11
+#define RLIMIT_MSGQUEUE 12
+#define RLIMIT_NICE 13
+#define RLIMIT_RTPRIO 14
+#define RLIMIT_RTTIME 15
+#define RLIMIT_NLIMITS 16
+#define RLIM_NLIMITS 16
+struct k_rlimit64 { u64 cur, max; };   /* prlimit64; ~0 = infinity */
+struct k_rlimit { u32 cur, max; };     /* getrlimit, setrlimit (unsigned long); ~0 = infinity */
+#define RUSAGE_SELF 0
+#define RUSAGE_CHILDREN (-1)
+#define RUSAGE_THREAD 1
+/* struct rusage with the C library's struct timeval (64-bit seconds, 32-bit microseconds).
+ * Linux's 32-bit layout uses 32-bit seconds; UC.OS uses 64-bit time everywhere. */
+struct k_rusage {
+  s64 utime_sec; s32 utime_usec, pad0;
+  s64 stime_sec; s32 stime_usec, pad1;
+  s32 maxrss, ixrss, idrss, isrss, minflt, majflt, nswap, inblock, oublock, msgsnd, msgrcv,
+      nsignals, nvcsw, nivcsw;
+};
+struct k_tms { s32 utime, stime, cutime, cstime; }; /* clock ticks, 100 per second */
+#define PRIO_PROCESS 0
+#define PRIO_PGRP 1
+#define PRIO_USER 2
+#define SCHED_OTHER 0
+#define SCHED_FIFO 1
+#define SCHED_RR 2
+#define SCHED_BATCH 3
+#define SCHED_IDLE 5
+#define SCHED_DEADLINE 6
+#define SCHED_RESET_ON_FORK 0x40000000
+#define PR_SET_PDEATHSIG 1
+#define PR_GET_PDEATHSIG 2
+#define PR_GET_DUMPABLE 3
+#define PR_SET_DUMPABLE 4
+#define PR_SET_NAME 15
+#define PR_GET_NAME 16
+#define PR_SET_CHILD_SUBREAPER 36
+#define PR_GET_CHILD_SUBREAPER 37
+#define PR_SET_NO_NEW_PRIVS 38
+#define PR_GET_NO_NEW_PRIVS 39
+
 #endif

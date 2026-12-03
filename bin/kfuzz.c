@@ -465,7 +465,7 @@ static void one_call(void) {
   if (chance(15)) { macro(); return; }
   long len, n;
   int fd;
-  switch (below(61)) {
+  switch (below(62)) {
   case 0: fd = gen_fd(); if (!is_input(fd)) C3(SYS_read, fd, gen_ptr(), gen_len()); break;
   case 1: C3(SYS_write, gen_fd(), gen_ptr(), gen_len()); break;
   case 2: C4(SYS_openat, gen_mut_dirfd(), gen_mut_path(), gen_int() & (O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC | O_APPEND | O_NONBLOCK | O_DIRECTORY | O_CLOEXEC), gen_int()); break;
@@ -608,6 +608,27 @@ static void one_call(void) {
       static const int own[] = {MYDIR, MYFILE, MYDIR, MYFILE, -1, 999, AT_FDCWD, 64}; /* 3..5 can be dup3 targets */
       fd = own[below(8)];
       if (chance(50)) C2(SYS_fchmod, fd, gen_int()); else C3(SYS_fchown, fd, chance(50) ? -1 : gen_int(), gen_int()); break; }
+    }
+    break;
+  case 61: switch (below(12)) { /* processes and resources (kernel/resource.c) */
+    case 0: C5(SYS_waitid, chance(80) ? (long)below(4) : gen_int(), chance(50) ? gen_pid() : 0, chance(80) ? (long)(scratch + 300) : gen_ptr(),
+               chance(80) ? (long)(WEXITED | WNOHANG | (below(2) * WNOWAIT) | (below(2) * WSTOPPED)) : gen_int(), chance(50) ? 0 : gen_ptr()); break;
+    case 1: C4(SYS_wait4, gen_pid(), gen_ptr(), chance(80) ? WNOHANG : gen_int(), gen_ptr()); break;
+    case 2: C2(SYS_getrusage, chance(80) ? (long)below(3) - 1 : gen_int(), gen_ptr()); break;
+    case 3: C1(SYS_times, chance(50) ? 0 : gen_ptr()); break;
+    case 4: { long *l = (long *)(scratch + 400); l[0] = chance(50) ? (long)below(100) : gen_int(); l[1] = 0; l[2] = chance(50) ? (long)below(200) : -1; l[3] = chance(50) ? 0 : -1;
+              C4(SYS_prlimit64, chance(50) ? 0 : gen_pid(), chance(90) ? (long)below(17) : gen_int(), chance(50) ? (long)l : chance(50) ? 0 : gen_ptr(), chance(50) ? (long)(scratch + 420) : gen_ptr()); break; }
+    case 5: C2(chance(50) ? SYS_getrlimit : SYS_setrlimit, chance(90) ? (long)below(17) : gen_int(), gen_ptr()); break;
+    case 6: if (chance(50)) C2(SYS_getpriority, chance(80) ? (long)below(4) : gen_int(), chance(50) ? 0 : gen_pid());
+            else C3(SYS_setpriority, chance(80) ? (long)below(4) : gen_int(), chance(50) ? 0 : gen_pid(), chance(80) ? (long)below(50) - 25 : gen_int()); break;
+    case 7: { static const long n[] = {SYS_sched_setscheduler, SYS_sched_setparam, SYS_sched_getscheduler, SYS_sched_getparam, SYS_sched_rr_get_interval};
+              int *prm = (int *)(scratch + 440); *prm = chance(50) ? (int)below(101) : gen_int(); long nr = n[below(5)];
+              if (nr == SYS_sched_setscheduler) C3(nr, chance(50) ? 0 : gen_pid(), chance(80) ? (long)(below(7) | (below(2) * SCHED_RESET_ON_FORK)) : gen_int(), chance(80) ? (long)prm : gen_ptr());
+              else C2(nr, chance(50) ? 0 : gen_pid(), chance(80) ? (long)prm : gen_ptr()); break; }
+    case 8: C1(chance(50) ? SYS_sched_get_priority_max : SYS_sched_get_priority_min, chance(80) ? (long)below(8) : gen_int()); break;
+    case 9: C3(chance(50) ? SYS_sched_getaffinity : SYS_sched_setaffinity, chance(50) ? 0 : gen_pid(), chance(80) ? (long)below(17) : gen_len(), chance(80) ? (long)(scratch + 460) : gen_ptr()); break;
+    case 10: C5(SYS_prctl, chance(80) ? (long)below(40) : gen_int(), chance(50) ? (long)below(70) : chance(50) ? gen_ptr() : (long)(scratch + 480), below(2), 0, 0); break;
+    default: if (chance(50)) C1(SYS_personality, chance(50) ? -1 : gen_int()); else C1(SYS_getsid, chance(50) ? 0 : gen_pid()); break;
     }
     break;
   }

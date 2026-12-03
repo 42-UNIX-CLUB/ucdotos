@@ -9,5 +9,6 @@ typedef int pid_t;
 typedef unsigned mode_t;
 typedef unsigned uid_t;
 typedef unsigned gid_t;
+typedef unsigned id_t;
 typedef long long time_t;
 #endif

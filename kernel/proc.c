@@ -36,6 +36,7 @@ void wq_wake(waitq *q) {
   for (int pid = 0; m; pid++, m >>= 1) if (m & 1) host_wake(pid);
 }
 long block_raw(double timeout_ms) {
+  cur->nvcsw++; /* the time slice path (preempt) moves it to nivcsw */
   cur->block_ms = timeout_ms;
   cur->sleeping = 1;
   cur->slice_start = 0;
@@ -108,10 +109,12 @@ int proc_spawn(struct proc *parent, const char *path, u8 *args, u32 args_len, co
   p->pid = pid;
   p->state = P_RUN;
   p->ppid = parent ? parent->pid : 0;
+  res_inherit(p, parent); /* limits, priority, prctl state (kernel/resource.c); before vfs_exec_ids reads no_new_privs */
   p->cwd = parent ? parent->cwd : vfs_root;
   inode_get(p->cwd);
   vfs_proc_start(pid, parent ? parent->pid : 0, exe); /* file system: credentials, umask, chroot */
   vfs_exec_ids(pid, exe); /* set-user-ID programs, saved ids */
+  if (parent) res_exec(p, fscred[pid].euid != fscred[parent->pid].euid || fscred[pid].egid != fscred[parent->pid].egid); /* spawn is fork + exec */
   p->pgid = parent ? parent->pgid : pid;
   p->sid = parent ? parent->sid : pid;
   p->args = args; p->args_len = args_len;
@@ -151,14 +154,23 @@ void proc_exit(struct proc *p, int code) {
   if (p->state != P_RUN) return;
   /* Mark it dead first. Closing a terminal kills other processes, and that chain must
    * never come back here for p. */
+  if (p->mem_pages) { u32 n = p->mem_pages(); if (n > p->peak_pages) p->peak_pages = n; } /* for the parent's rusage */
+  /* The host accounts a run when the process parks, and an exiting process never parks
+   * again: count the run in progress here, or its last time slice is lost. */
+  if (p == cur && p->resumed_at > 0) { p->cpu_ms += host_now() - p->resumed_at; p->resumed_at = 0; }
   p->exit_code = code;
   p->state = P_ZOMBIE;
-  int init_alive = p->pid != 1 && procs[1].state == P_RUN;
-  for (int i = 1; i < NPROC; i++) { /* orphans go to init, dead orphans are reaped */
+  int heir = res_heir(p); /* the nearest live subreaper ancestor (prctl), else init, else nobody */
+  for (int i = 1; i < NPROC; i++) { /* orphans go to the heir; dead orphans are reaped, unless a subreaper takes them */
     struct proc *c = &procs[i];
     if (c->state == P_FREE || c->ppid != p->pid) continue;
-    c->ppid = init_alive ? 1 : 0;
-    if (c->state == P_ZOMBIE) proc_free(c);
+    c->ppid = heir;
+    if (c->state == P_ZOMBIE) {
+      struct proc *h = &procs[heir];
+      /* init frees dead orphans itself (as before subreapers); so does a subreaper that ignores SIGCHLD or set SA_NOCLDWAIT */
+      if (heir > 1 && h->sa[SIGCHLD].handler != 1 && !(h->sa[SIGCHLD].flags & SA_NOCLDWAIT)) { wq_wake(&h->child_wq); sig_child_exited(c); }
+      else proc_free(c);
+    } else if (c->pdeathsig) sig_send(c, c->pdeathsig, 0, p->pid, 0); /* prctl(PR_SET_PDEATHSIG), after the new parent is set */
   }
   for (int i = 0; i < NFD; i++) if (p->fd[i]) { struct file *f = p->fd[i]; p->fd[i] = NULL; file_put(f); }
   locks_proc_end(); /* file system: its record locks go with it, and waiters wake */
@@ -173,31 +185,75 @@ void proc_exit(struct proc *p, int code) {
   if (parent && parent->state == P_RUN) { wq_wake(&parent->child_wq); sig_child_exited(p); }
   else proc_free(p); /* nobody will wait for it */
 }
-long proc_wait(int pid, u32 ustatus, int options) {
+/* wait4 and waitid. idtype P_ALL, P_PID or P_PGID (id 0 = the caller's group). The status
+ * goes to ustatus in wait4's encoding, or as Linux's siginfo fields to usi (waitid). With
+ * WNOWAIT the child stays waitable. urusage gets the child's usage including its own
+ * waited-for children, as Linux. */
+static long wait_report(struct proc *c, int wstatus, int code, int sistatus, u32 ustatus, u32 usi, u32 urusage) {
+  if (ustatus && copy_to_user(ustatus, &wstatus, 4)) return -EFAULT;
+  if (usi) { /* si_signo, si_errno, si_code, si_pid, si_uid, si_status: the six fields Linux writes */
+    s32 si[6] = {SIGCHLD, 0, code, c->pid, (s32)fscred[c->pid].uid, sistatus};
+    if (copy_to_user(usi, si, sizeof si)) return -EFAULT;
+  }
+  if (urusage) {
+    struct k_rusage r;
+    res_fill_rusage(c, 2, &r);
+    if (copy_to_user(urusage, &r, sizeof r)) return -EFAULT;
+  }
+  return 0;
+}
+static long wait_common(int idtype, int id, int options, u32 ustatus, u32 usi, u32 urusage) {
   int have = 0;
+  if (idtype == P_PGID && id == 0) id = cur->pgid;
   for (int i = 1; i < NPROC; i++) {
     struct proc *c = &procs[i];
     if (c->state == P_FREE || c->ppid != cur->pid) continue;
-    if (pid > 0 ? c->pid != pid : pid == 0 ? c->pgid != cur->pgid : pid < -1 && c->pgid != -pid) continue;
+    if (idtype == P_PID ? c->pid != id : idtype == P_PGID ? c->pgid != id : 0) continue;
     have = 1;
-    if (c->state == P_RUN && c->wait_report && (options & (c->wait_report == 1 ? WUNTRACED : WCONTINUED))) {
-      int status = c->wait_report == 1 ? (c->stop_sig << 8) | 0x7f : 0xffff;
-      if (ustatus && copy_to_user(ustatus, &status, 4)) return -EFAULT;
-      c->wait_report = 0;
+    if (c->state == P_RUN && c->wait_report && (options & (c->wait_report == 1 ? WSTOPPED : WCONTINUED))) {
+      int stop = c->wait_report == 1;
+      long e = wait_report(c, stop ? (c->stop_sig << 8) | 0x7f : 0xffff, stop ? 5 /* CLD_STOPPED */ : 6 /* CLD_CONTINUED */,
+                           stop ? c->stop_sig : SIGCONT, ustatus, usi, urusage);
+      if (e) return e;
+      if (!(options & WNOWAIT)) c->wait_report = 0;
       return c->pid;
     }
-    if (c->state != P_ZOMBIE) continue;
-    int status = (c->exit_code & 0xff) << 8;
-    if (c->exit_code >= 256) status = c->exit_code - 256; /* killed by signal n: status = n */
-    if (ustatus && copy_to_user(ustatus, &status, 4)) return -EFAULT;
+    if (c->state != P_ZOMBIE || !(options & WEXITED)) continue;
+    int killed = c->exit_code >= 256;
+    int status = killed ? c->exit_code - 256 : (c->exit_code & 0xff) << 8; /* killed by signal n: status = n */
+    long e = wait_report(c, status, killed ? 2 /* CLD_KILLED */ : 1 /* CLD_EXITED */,
+                         killed ? c->exit_code - 256 : c->exit_code & 0xff, ustatus, usi, urusage);
+    if (e) return e;
     int r = c->pid;
-    proc_free(c);
+    if (!(options & WNOWAIT)) { res_reaped(c); proc_free(c); }
     return r;
   }
   if (!have) return -ECHILD;
-  if (options & WNOHANG) return 0;
+  if (options & WNOHANG) {
+    if (usi) { s32 z[6] = {0}; if (copy_to_user(usi, z, sizeof z)) return -EFAULT; }
+    return 0;
+  }
   wq_add(&cur->child_wq);
   return block(-1);
+}
+#define WAIT_IGNORED 0xe0000000 /* __WNOTHREAD, __WALL, __WCLONE: meaningless with one thread per process */
+long proc_wait(int pid, u32 ustatus, int options, u32 urusage) {
+  if (options & ~(WNOHANG | WUNTRACED | WCONTINUED | WAIT_IGNORED)) return -EINVAL;
+  int idtype = pid > 0 ? P_PID : pid == -1 ? P_ALL : P_PGID;
+  int id = pid > 0 ? pid : pid == 0 ? cur->pgid : -pid;
+  if (pid == (int)0x80000000) return -ESRCH; /* -INT_MIN cannot be negated, as Linux */
+  return wait_common(idtype, id, (options & ~WAIT_IGNORED) | WEXITED, ustatus, 0, urusage);
+}
+long proc_waitid(int idtype, int id, u32 usi, int options, u32 urusage) {
+  if (options & ~(WNOHANG | WNOWAIT | WEXITED | WSTOPPED | WCONTINUED | WAIT_IGNORED)) return -EINVAL;
+  if (!(options & (WEXITED | WSTOPPED | WCONTINUED))) return -EINVAL;
+  if (idtype == P_ALL) id = 0;
+  else if (idtype == P_PID) { if (id <= 0) return -EINVAL; }
+  else if (idtype == P_PGID) { if (id < 0) return -EINVAL; }
+  else if (idtype == 3) return id < 0 ? -EINVAL : -EBADF; /* P_PIDFD: no descriptor is a pidfd yet (the Linux-only interfaces) */
+  else return -EINVAL;
+  long r = wait_common(idtype, id, options & ~WAIT_IGNORED, 0, usi, urusage);
+  return r > 0 ? 0 : r;
 }
 
 /* ---- entry points for the host ---- */
@@ -206,7 +262,7 @@ EXPORT(proc_attach) void proc_attach(int pid, copy_fn in, copy_fn out, size_fn p
   procs[pid].copy_in = in; procs[pid].copy_out = out; procs[pid].mem_pages = pages;
 }
 /* the host reports how long the process ran since it was last resumed */
-EXPORT(proc_account) void proc_account(int pid, double ms) { procs[pid].cpu_ms += ms; }
+EXPORT(proc_account) void proc_account(int pid, double ms) { procs[pid].cpu_ms += ms; procs[pid].resumed_at = 0; /* parked: not running */ }
 EXPORT(proc_resumed) void proc_resumed(int pid, double now) { procs[pid].resumed_at = now; }
 EXPORT(block_timeout) double block_timeout(int pid) {
   double t = procs[pid].block_ms;

@@ -33,6 +33,7 @@ long sys_pclone(int flags) {
   inode_get(p->cwd);
   p->args = args; p->args_len = par->args_len;
   p->block_ms = -1;
+  res_inherit(p, par); /* limits, priority, prctl state (kernel/resource.c) */
   memcpy(p->name, par->name, sizeof p->name);
   for (int i = 0; i < NFD; i++) {
     if (!par->fd[i]) continue;
@@ -117,7 +118,9 @@ long sys_execve(u32 upath, u32 uargv, u32 uenvp) {
   strlcpy(cur->name, base ? base + 1 : path, sizeof cur->name);
   sig_exec_reset(cur);
   vfs_proc_exec(cur->pid, exe); /* file system: /proc/PID/exe */
-  vfs_exec_ids(cur->pid, exe); /* set-user-ID programs, saved ids */
+  { u32 eu = fscred[cur->pid].euid, eg = fscred[cur->pid].egid;
+    vfs_exec_ids(cur->pid, exe); /* set-user-ID programs, saved ids */
+    res_exec(cur, eu != fscred[cur->pid].euid || eg != fscred[cur->pid].egid); }
   cur->in_sigsuspend = 0;
   cur->sleep_until = 0;
   cur->block_ms = -1;

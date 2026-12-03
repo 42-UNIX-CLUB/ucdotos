@@ -76,7 +76,7 @@ void vfs_proc_exec(int pid, struct inode *exe) {
 int vfs_admin;
 void vfs_exec_ids(int pid, struct inode *exe) {
   struct fscred *c = &fscred[pid];
-  if (exe && vfs_admin && vfs_enforce >= 2) {
+  if (exe && vfs_admin && vfs_enforce >= 2 && !procs[pid].no_new_privs) { /* prctl(PR_SET_NO_NEW_PRIVS): exec grants nothing */
     if (exe->mode & S_ISUID) c->euid = c->fsuid = exe->uid;
     if ((exe->mode & (S_ISGID | 010)) == (S_ISGID | 010)) c->egid = c->fsgid = exe->gid; /* set-group-ID without group execute means mandatory locking, not this */
   }

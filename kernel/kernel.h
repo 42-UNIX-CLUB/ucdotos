@@ -263,6 +263,14 @@ struct proc {
   u8 blk_signal, blk_norestart; /* a blocked call was interrupted by a signal; it never restarts */
   u8 in_delivery, want_eintr, eintr_next, in_sigsuspend;
   double alarm_at, alarm_ival; /* ITIMER_REAL, host clock in ms; 0 = off */
+  /* processes and resources (kernel/resource.c) */
+  struct k_rlimit64 rlim[RLIMIT_NLIMITS];
+  double cu_cpu_ms;             /* CPU time of the children it waited for, and of theirs */
+  u32 peak_pages, cpeak_pages;  /* most memory seen (64 KiB pages): its own, its waited-for children's */
+  u32 nvcsw, nivcsw, cnvcsw, cnivcsw; /* blocked (voluntary) and time slice (involuntary) switches; c = children */
+  u32 personality;
+  s8 nice;                      /* -20 to 19 */
+  u8 policy, rtprio, reset_on_fork, pdeathsig, dumpable, subreaper, no_new_privs;
 };
 extern struct proc procs[NPROC];
 extern struct proc *cur;
@@ -298,6 +306,13 @@ long sys_pclone(int flags);
 long sys_execve(u32 upath, u32 uargv, u32 uenvp);
 long sys_signal_call(long nr, long a, long b, long c, long d);
 long sys_kill2(int pid, int sig);
+/* processes and resources (kernel/resource.c) */
+void res_inherit(struct proc *child, struct proc *parent); /* spawn and clone: limits, priority, prctl state */
+void res_exec(struct proc *p, int ids_changed); /* exec: reset pdeathsig and dumpable as Linux */
+int res_heir(struct proc *p);       /* who adopts p's orphans: the nearest live subreaper ancestor, else init (or 0) */
+void res_reaped(struct proc *c);    /* wait collected c: add its usage to its parent's children totals */
+void res_fill_rusage(struct proc *p, int who, struct k_rusage *r); /* who: RUSAGE_SELF, RUSAGE_CHILDREN, or 2 = both */
+long sys_res_call(long nr, long a, long b, long c, long d, long e);
 int tty_sig_leader(struct proc *p, int sig); /* Ctrl-C to a session leader with the default action: set intr instead */
 int pipe_create(struct file **r, struct file **w);
 void console_init(void);

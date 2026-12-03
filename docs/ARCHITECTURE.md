@@ -284,10 +284,24 @@ The host tells the kernel how long a process ran each time it parks
   by closing its descriptors can never come back to it), hands children to init (or to
   nobody when init itself is gone; such children are freed when they exit), closes the
   descriptors and wakes the parent. If nobody can wait for it, the slot is freed at once.
-  `wait4` takes a pid, -1 (any child), 0 (any child in the caller's process group) or
-  -pgid, and `WNOHANG`; other option bits are ignored and `rusage` is not filled.
+  Orphans go to the nearest live ancestor that set `PR_SET_CHILD_SUBREAPER`, else to init;
+  a child that asked for `PR_SET_PDEATHSIG` gets that signal after it has its new parent.
+  `wait4` and `waitid` share one implementation: a pid, -1 (any child), 0 (any child in
+  the caller's process group) or -pgid for `wait4`; `P_ALL`, `P_PID`, `P_PGID` for
+  `waitid`; `WNOHANG`, `WUNTRACED`/`WSTOPPED`, `WCONTINUED`, `WEXITED` and `WNOWAIT`;
+  unknown option bits give `EINVAL`. Both fill `rusage` with the child's usage including
+  its own waited-for children, and collecting a child adds that to the parent's
+  children totals (`getrusage(RUSAGE_CHILDREN)`, `times`).
   Status encoding as on Linux: `(code & 0xff) << 8` for an exit, the signal number for a
   kill or crash.
+- **Resources** (`kernel/resource.c`, `docs/syscalls/processes.md`): limits
+  (`prlimit64`, `getrlimit`, `setrlimit`), usage (`getrusage`, `times`), nice values,
+  scheduling policies, one-CPU affinity, `prctl` and `personality`, with Linux's
+  permission rules, inherited by spawn and clone and kept by exec. They are kept and
+  reported; none changes how a process runs, and limits are not enforced beyond the
+  tables (64 descriptors, 63 processes). CPU time is the host's measure of each run
+  (`proc_account`, and the run in progress when a process exits), all counted as user
+  time.
 - **Signals** (`kernel/signal.c`, `libc/src/signal.c`). Nothing can interrupt running
   WebAssembly, so a signal reaches a program only when it enters the kernel. Default
   actions (terminate, stop, continue, ignore) happen in the kernel at once, when the

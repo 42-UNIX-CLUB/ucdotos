@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* The system call table. Numbers and semantics follow Linux's generic table. */
 #include "kernel.h"
-long proc_wait(int pid, u32 ustatus, int options);
+long proc_wait(int pid, u32 ustatus, int options, u32 urusage);
+long proc_waitid(int idtype, int id, u32 usi, int options, u32 urusage);
 int reg_truncate(struct inode *i, u32 size);
 struct file *dev_open(struct inode *i, int flags);
 
@@ -279,14 +280,14 @@ static __attribute__((noinline)) long syscall_slow(long nr, long a, long b, long
   case SYS_sched_yield: return 0;
   case SYS_uname: return sys_uname(a);
   case SYS_getrandom: return sys_getrandom(a, b);
-  case SYS_wait4: return proc_wait(a, b, c);
+  case SYS_wait4: return proc_wait(a, b, c, d);
   case SYS_kill: return sys_kill(a, b);
   case SYS_exit: case SYS_exit_group: proc_exit(cur, a & 0xff); return -ERESTARTSYS;
   case SYS_intr: { int was = cur->intr; cur->intr = 0; return was; }
   case SYS_pread64: return sys_prw(0, a, b, c, d);
   case SYS_pwrite64: return sys_prw(1, a, b, c, d);
   case SYS_setpgid: return sys_setpgid(a, b);
-  case SYS_getpgid: return (a == 0 || (a > 0 && a < NPROC && procs[a].state == P_RUN)) ? procs[a ? a : cur->pid].pgid : -ESRCH;
+  case SYS_getpgid: return (a == 0 || (a > 0 && a < NPROC && procs[a].state != P_FREE)) ? procs[a ? a : cur->pid].pgid : -ESRCH; /* a zombie keeps its group, as on Linux */
   case SYS_setsid: cur->sid = cur->pgid = cur->pid; return cur->pid;
   case SYS_socket: return sys_socket(a, b, c);
   case SYS_bind: return sys_bind(a, b, c);
@@ -315,6 +316,14 @@ static __attribute__((noinline)) long syscall_slow(long nr, long a, long b, long
   case SYS_rt_sigaction: case SYS_rt_sigprocmask: case SYS_rt_sigpending: case SYS_rt_sigsuspend:
   case SYS_tgkill: case SYS_sigtake: case SYS_setitimer: case SYS_getitimer:
     return sys_signal_call(nr, a, b, c, d);
+  /* processes and resources: kernel/proc.c, kernel/resource.c */
+  case SYS_waitid: return proc_waitid(a, b, c, d, e);
+  case SYS_getrusage: case SYS_times: case SYS_prlimit64: case SYS_getrlimit: case SYS_setrlimit:
+  case SYS_getpriority: case SYS_setpriority: case SYS_sched_setscheduler: case SYS_sched_setparam:
+  case SYS_sched_getscheduler: case SYS_sched_getparam: case SYS_sched_get_priority_max:
+  case SYS_sched_get_priority_min: case SYS_sched_rr_get_interval: case SYS_sched_getaffinity:
+  case SYS_sched_setaffinity: case SYS_prctl: case SYS_personality: case SYS_getsid:
+    return sys_res_call(nr, a, b, c, d, e);
   }
   return fs_syscall(nr, a, b, c, d, e); /* file system calls: kernel/fs_sys.c */
 }
@@ -342,6 +351,7 @@ static __attribute__((noinline)) long preempt(void) {
   cur->nsys--; /* the call will be made again */
   long r = block_raw(0);
   cur->sleeping = 0; /* preempted, not sleeping */
+  cur->nvcsw--; cur->nivcsw++; /* an involuntary switch (getrusage) */
   return r;
 }
 
