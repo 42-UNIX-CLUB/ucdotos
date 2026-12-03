@@ -1,8 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Run the system test suites against a build directory and fail if any check fails.
-#   sh tools/test.sh [build-dir]        (normally through: make B=build-NAME test)
-B=${1:-build}
+# Run the system test suites against a test image and fail if any check fails.
+#   sh tools/test.sh [build-dir/test]   (normally through: make B=build-NAME test)
+# The suites are in the test image only (make test-image), not in the system image.
+B=${1:-build/test}
 fail=0
 run() {
   name=$1; shift

@@ -7,21 +7,30 @@
 #   BUILD/root/etc/remote-files  the manifest the kernel reads at boot: PATH SIZE SHA256 URL [gz]
 # Doom's game data: every *.wad in WAD_DIR (default bin/doom/wads/, git-ignored;
 # tools/get-doom-data.sh fetches the two free ones) becomes /usr/share/games/doom/NAME.
-# A directory without data still builds: the manifest then lists only the small test
-# files that bin/ktest.c uses.
+# A directory without data still builds: the manifest is then empty.
+# For the test image (make test-image) the caller sets REMOTE_TESTS=1: the manifest then
+# also lists the small test files that bin/ktest.c and bin/arenatest.c use. With
+# REMOTE_SHARE=DIR a file that is already in DIR (the system build's files/) is linked
+# from there, not copied a second time.
 set -e
 B=${1:?usage: remote-files.sh BUILD_DIR [WAD_DIR]}
 W=${2:-bin/doom/wads}
 F=$B/files
 M=$B/root/etc/remote-files
-mkdir -p "$F/test" "$B/root/etc" "$B/root/usr/share/games/doom" "$B/root/usr/share/applications"
+mkdir -p "$F" "$B/root/etc" "$B/root/usr/share/games/doom" "$B/root/usr/share/applications"
 tmp=$M.new
 echo "# Remote files: PATH SIZE SHA256 URL [gz]. Written by tools/remote-files.sh; read by kernel/remote.c." > "$tmp"
 
 # add OS_PATH SOURCE URL: copy SOURCE to BUILD/URL, gzip it if that helps, add the manifest line
 add() {
   dst=$F/${3#files/}
-  [ -f "$dst" ] && cmp -s "$2" "$dst" || command cp "$2" "$dst"
+  share=${REMOTE_SHARE:+$REMOTE_SHARE/${3#files/}}
+  if [ -n "$share" ] && [ -f "$share" ] && cmp -s "$2" "$share"; then
+    [ "$dst" -ef "$share" ] || ln -f "$share" "$dst" 2>/dev/null || command cp "$share" "$dst"
+    if [ -f "$share.gz" ] && ! [ "$dst.gz" -ef "$share.gz" ]; then ln -f "$share.gz" "$dst.gz" 2>/dev/null || command cp "$share.gz" "$dst.gz"; fi
+  else
+    [ -f "$dst" ] && cmp -s "$2" "$dst" || command cp "$2" "$dst"
+  fi
   size=$(wc -c < "$dst" | tr -d ' ')
   sum=$(sha256sum "$dst" | cut -d' ' -f1)
   gz=
@@ -49,6 +58,8 @@ else # an earlier build with Freedoom left these in the staging directory
 fi
 
 # ---- test files for bin/ktest.c (tools/remote-node.mjs knows the .once. .flaky. .slow. names) ----
+if [ -n "$REMOTE_TESTS" ]; then
+mkdir -p "$F/test"
 T=/usr/share/tests/remote
 mk() { [ -f "$F/test/$1" ] || printf '%s\n' "$2" > "$F/test/$1"; }
 mk hello.once.txt 'fetched on first open'
@@ -63,5 +74,6 @@ mk bad.txt 'the hash in the manifest is wrong'
 for t in hello.once retry.flaky both.once.slow nb.slow never packed large; do add $T/$t.txt "$F/test/$t.txt" files/test/$t.txt; done
 echo "$T/bad.txt $(wc -c < "$F/test/bad.txt" | tr -d ' ') 0000000000000000000000000000000000000000000000000000000000000000 files/test/bad.txt" >> "$tmp"
 echo "$T/missing.txt 100 $(printf x | sha256sum | cut -d' ' -f1) files/test/missing.txt" >> "$tmp"
+fi
 
 if cmp -s "$tmp" "$M"; then rm "$tmp"; else mv "$tmp" "$M"; echo "  REMOTE $(grep -vc '^#' "$M") files in /etc/remote-files"; fi

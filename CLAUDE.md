@@ -96,16 +96,25 @@ Chromium is needed only for `tools/browser.mjs`.
 make B=build-NAME                 # kernel, libc, every program, initrd. ALWAYS pass your own B=
 make B=build-NAME PROGS="sh ls"   # only these programs go in the image (others may be mid-edit)
 make B=build-NAME dist            # build-NAME/dist: static folder for any web server
-make B=build-NAME test            # kernel, C library, uconf, shell, sound, network, router, platform and large-file suites; fails if any check fails
+make B=build-NAME test-image      # build-NAME/test: the system image plus the test programs and files
+make B=build-NAME test            # builds the test image, runs the kernel, C library, uconf, shell, sound, network, router, platform and large-file suites in it; fails if any check fails
+make B=build-NAME test-dist       # build-NAME/test/dist, for browser.mjs on the test image
 
-node tools/run.mjs  --build=build-NAME --init=/bin/ktest            # console only, for tests
-node tools/shot.mjs --build=build-NAME --script=tools/tests/desktop.mjs   # headless, PNG screenshots
-node tools/browser.mjs --build=build-NAME --script=tools/tests/browser-desktop.mjs  # real Chromium
+node tools/run.mjs  --build=build-NAME/test --init=/bin/ktest            # console only, for tests
+node tools/shot.mjs --build=build-NAME/test --script=tools/tests/desktop.mjs   # headless, PNG screenshots
+node tools/browser.mjs --build=build-NAME/test --script=tools/tests/browser-desktop.mjs  # real Chromium
 ```
+
+Two images (decision 43). The system image (`make`, `make dist`) holds no test, benchmark or
+fuzz program and no test file: it is what UC.OS is, and its sizes are the ones to quote. The
+test image, `build-NAME/test`, is a build directory of its own: the system image plus the
+programs in the Makefile's `TEST_PROGS` and the files under `rootfs-test/`. Every tool takes
+it as `--build=build-NAME/test`. A new test program goes into `TEST_PROGS`; a new test file
+goes under `rootfs-test/`.
 
 The suites that must stay green (counts as of 2026-12-01):
 
-| Suite | Command (add `--build=...`) | Result |
+| Suite | Command (add `--build=build-NAME/test`) | Result |
 |---|---|---|
 | Kernel | `node tools/run.mjs --init=/bin/ktest` | 358 checks, 0 failed; with `--args=users --admin` 62 checks, 0 failed |
 | C library | `node tools/run.mjs --init=/bin/libctest` | 335 checks, 0 failed |
@@ -137,7 +146,8 @@ Component suites (terminal, window manager, editor, htop, fetch, Doom) are liste
 | `libarc/` | gzip, xz and zstd decoders, a deflate encoder, tar and ar, checksums; programs opt in with `USE_ARC` | 3,500 |
 | `libpkg/` | the package manager (dpkg and apt work-alikes): .deb files, the dpkg database, repositories, a dependency solver; programs opt in with `USE_PKG` | 6,400 |
 | `libsig/` | OpenPGP signature checks (RSA, Ed25519, keyrings, cleartext) for apt; `keyrings/` holds Debian's archive keys for the image | 1,660 |
-| `rootfs/` | files copied into the image: dotfiles, themes, fonts, man pages, club pages | |
+| `rootfs/` | files copied into the system image: dotfiles, themes, fonts, man pages, club pages | |
+| `rootfs-test/` | files only in the test image: the test scripts and data under `usr/share/tests/`, `home/user/net-tests.sh` | |
 | `tools/` | `run.mjs`, `shot.mjs`, `browser.mjs`, `tests/`, `ttftest.c`, `wasmfork.c` (the fork stack transform, about 970 lines) | 1,120 (plus the suites under `tests/`) |
 | `docs/` | the detailed context files listed below | |
 

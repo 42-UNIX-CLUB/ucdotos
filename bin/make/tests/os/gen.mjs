@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Turn bin/make/tests/os/cases.mk into the in-OS test tree under
-// rootfs/usr/share/tests/make/, with expected outputs computed by GNU Make on
+// rootfs-test/usr/share/tests/make/, with expected outputs computed by GNU Make on
 // this machine. Run it again after editing cases.mk:
 //   node bin/make/tests/os/gen.mjs
 import { spawnSync } from 'node:child_process';
@@ -10,7 +10,7 @@ import os from 'node:os';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const repo = path.resolve(here, '../../../..');
-const out = path.join(repo, 'rootfs/usr/share/tests/make');
+const out = path.join(repo, 'rootfs-test/usr/share/tests/make');
 const gnu = spawnSync('sh', ['-c', 'command -v make'], { encoding: 'utf8' }).stdout.trim();
 if (!gnu || !/^GNU Make 4\./.test(spawnSync(gnu, ['--version'], { encoding: 'utf8' }).stdout)) {
   console.error('gen.mjs needs GNU Make 4.x to compute the expected outputs');

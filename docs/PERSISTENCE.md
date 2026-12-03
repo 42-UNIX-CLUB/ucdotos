@@ -128,7 +128,7 @@ settings restore writes those files over the current settings. See
 All on 2026-11-26. Node 26 unless marked Chromium 158 (headless). Load average at the time is
 given where it mattered; the machine was shared.
 
-**Backend choice (Chromium, main thread, random data)**, `node tools/browser.mjs --build=B
+**Backend choice (Chromium, main thread, random data)**, `node tools/browser.mjs --build=B/test
 --query=nostore --script=tools/tests/store-bench-browser.mjs`:
 
 | Operation | IndexedDB | OPFS (`createWritable`) |

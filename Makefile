@@ -23,6 +23,14 @@ CRT     := $(B)/obj/crt0_2.o $(B)/obj/crt0_3.o
 PROG_SINGLE := $(patsubst bin/%.c,%,$(wildcard bin/*.c))
 PROG_DIRS   := $(patsubst bin/%/,%,$(filter %/,$(wildcard bin/*/)))
 PROGS       := $(PROG_SINGLE) $(PROG_DIRS)
+# Test, benchmark and fuzz programs. They are built like any program but are not part of
+# the system: they go into the test image only ($(B)/test, see "The test image" below),
+# so the size and the speed quoted for UC.OS are those of the system itself. A new test
+# program is added to this list.
+TEST_PROGS  := arenatest audiotest clonetest forktest fsbench kbench kfuzz ktest libctest \
+               nettest persisttest progbench routertest sysbench ubench uconftest
+OS_PROGS    := $(filter-out $(TEST_PROGS),$(PROGS))
+IN_TEST     := $(filter $(TEST_PROGS),$(PROGS))
 # A program directory containing a file named USE_GFX links libui (windows, themes)
 # and libgfx (font rasterizer + 2D drawing).
 UI_SRC      := $(wildcard libui/*.c)
@@ -169,17 +177,18 @@ FORCE:
 # Alias names (bin/NAME/ALIASES, one per line): each is a small program,
 # tools/alias/stub.c built with TARGET=/bin/NAME, that starts NAME with the same
 # argv[0] and arguments (the kernel has no links yet; with links they can become links).
-ALIASED := $(foreach p,$(PROGS),$(if $(wildcard bin/$(p)/ALIASES),$(p)))
+ALIASED := $(foreach p,$(OS_PROGS),$(if $(wildcard bin/$(p)/ALIASES),$(p)))
 $(B)/alias/%: tools/alias/stub.c $(B)/libc.a $(CRT)
 	@mkdir -p $(dir $@)
 	@echo "  ALIAS $*"
 	@$(CC) $(UCFLAGS) $(ULDFLAGS) -DTARGET='"/bin/$*"' -o $@ $(B)/obj/crt0_3.o $< $(B)/libc.a
 SETUID_PROGS := su sudo
-$(B)/initrd.tar: $(addprefix $(B)/bin/,$(PROGS)) $(shell find rootfs -type f 2>/dev/null) $(CC_SYSROOT) $(B)/root/etc/remote-files $(wildcard bin/*/ALIASES) $(addprefix $(B)/alias/,$(ALIASED)) $(KEYRING_FILES)
+$(B)/initrd.tar: $(addprefix $(B)/bin/,$(OS_PROGS)) $(shell find rootfs -type f 2>/dev/null) $(CC_SYSROOT) $(B)/root/etc/remote-files $(wildcard bin/*/ALIASES) $(addprefix $(B)/alias/,$(ALIASED)) $(KEYRING_FILES)
 	@mkdir -p $(B)/root/bin $(B)/root/root $(B)/root/var/tmp $(B)/root/var/lib $(B)/root/var/cache $(B)/root/var/log $(B)/root/home/user/.config/themes
 	@cp -r rootfs/. $(B)/root/
 	@if [ -n "$(KEYRING_FILES)" ]; then mkdir -p $(B)/root/debian/etc/apt/trusted.gpg.d && cp $(KEYRING_FILES) $(B)/root/debian/etc/apt/trusted.gpg.d/ && echo "  KEYS  $(notdir $(KEYRING_FILES))"; fi
-	@cp $(addprefix $(B)/bin/,$(PROGS)) $(B)/root/bin/
+	@for p in $(TEST_PROGS); do if [ -f $(B)/root/bin/$$p ]; then rm $(B)/root/bin/$$p; fi; done
+	@cp $(addprefix $(B)/bin/,$(OS_PROGS)) $(B)/root/bin/
 	@for p in $(ALIASED); do for a in `cat bin/$$p/ALIASES`; do cp $(B)/alias/$$p $(B)/root/bin/$$a; done; done
 	@chmod -R u+rwX,go+rX,go-w $(B)/root
 	@chmod 0700 $(B)/root/root
@@ -189,13 +198,32 @@ $(B)/initrd.tar: $(addprefix $(B)/bin/,$(PROGS)) $(shell find rootfs -type f 2>/
 	@tar --format=ustar --owner=root:0 --group=root:0 --exclude=./home/user -C $(B)/root -cf $@ .
 	@tar --format=ustar --owner=user:1000 --group=user:1000 -C $(B)/root -rf $@ ./home/user
 
-test: all
+# The test image: $(B)/test is a build directory of its own (kernel.wasm, initrd.tar, files/,
+# and dist/ with test-dist), so every tool takes it with --build=$(B)/test. It is the system
+# image plus the test programs, the files under rootfs-test/ and the remote test files.
+# Nothing of it is in $(B)/initrd.tar or $(B)/dist.
+$(B)/test/initrd.tar: $(B)/kernel.wasm $(B)/initrd.tar $(addprefix $(B)/bin/,$(IN_TEST)) $(shell find rootfs-test -type f 2>/dev/null) FORCE
+	@mkdir -p $(B)/test/root/bin
+	@cp -r $(B)/root/. $(B)/test/root/
+	@cp -r rootfs-test/. $(B)/test/root/
+	@if [ -n "$(IN_TEST)" ]; then cp $(addprefix $(B)/bin/,$(IN_TEST)) $(B)/test/root/bin/; fi
+	@cp $(B)/kernel.wasm $(B)/test/kernel.wasm
+	@REMOTE_TESTS=1 REMOTE_SHARE=$(B)/files sh tools/remote-files.sh $(B)/test $(WADS)
+	@chmod -R u+rwX,go+rX,go-w $(B)/test/root
+	@chmod 0700 $(B)/test/root/root
+	@chmod 1777 $(B)/test/root/var/tmp
+	@for p in $(SETUID_PROGS); do if [ -f $(B)/test/root/bin/$$p ]; then chmod 4755 $(B)/test/root/bin/$$p; fi; done
+	@echo "  TAR   test/initrd.tar"
+	@tar --format=ustar --owner=root:0 --group=root:0 --exclude=./home/user -C $(B)/test/root -cf $@ .
+	@tar --format=ustar --owner=user:1000 --group=user:1000 -C $(B)/test/root -rf $@ ./home/user
+test-image: $(B)/test/initrd.tar
 
-# Run the kernel, C library, shell, sound, network, router and platform suites against this build. Fails if any check fails.
-test: all
-	@sh tools/test.sh $(B)
+# Run the kernel, C library, uconf, shell, sound, network, router, platform and large files
+# suites against the test image of this build. Fails if any check fails.
+test: test-image
+	@sh tools/test.sh $(B)/test
 
-.PHONY: all test FORCE
+.PHONY: all test test-image FORCE
 
 # The image compressed for the page (it unpacks it with the browser's DecompressionStream).
 # The Node tools keep reading the plain initrd.tar.
@@ -210,4 +238,12 @@ dist: all $(B)/initrd.tar.gz
 	@cp rootfs/usr/share/fonts/FiraCode-Regular.ttf $(B)/dist/backup-fira-code.ttf
 	@cp -r $(B)/files $(B)/dist/
 	@echo "  DIST  $(B)/dist"
-.PHONY: dist
+# The same for the test image: $(B)/test/dist, for tools/browser.mjs --build=$(B)/test.
+test-dist: test-image
+	@gzip -9 -n -c $(B)/test/initrd.tar > $(B)/test/initrd.tar.gz
+	@mkdir -p $(B)/test/dist
+	@cp boot/index.html boot/page.mjs boot/host.mjs boot/audio.mjs boot/audio-worklet.js boot/hostnet.mjs boot/keys.mjs boot/store.mjs boot/settings.mjs $(B)/test/kernel.wasm $(B)/test/initrd.tar $(B)/test/initrd.tar.gz $(B)/test/dist/
+	@cp rootfs/usr/share/fonts/FiraCode-Regular.ttf $(B)/test/dist/backup-fira-code.ttf
+	@cp -r $(B)/test/files $(B)/test/dist/
+	@echo "  DIST  $(B)/test/dist"
+.PHONY: dist test-dist

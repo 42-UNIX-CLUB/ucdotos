@@ -16,19 +16,19 @@ PROGS=${PROGS:-"sh cat echo ls true false wc grep sort head tail seq uniq tee en
 # only keep programs that exist in this tree
 P=""
 for p in $PROGS; do [ -e bin/$p.c ] || [ -d bin/$p ] && P="$P $p"; done
-nice -n 19 make -s B="$B" PROGS="$P" || exit 1
+nice -n 19 make -s B="$B" PROGS="$P" test-image || exit 1
 nice -n 19 sh "$T/build.sh" "$B" >/dev/null 2>&1 || { echo "os: native build failed"; exit 1; }
 fails=0
 for p in $CCPROGS; do
   if nice -n 19 sh "$T/buildall.sh" "$B" $p; then \cp -f "$B/ccobj/$p" "$B/bin/$p" && touch "$B/bin/$p"; else fails=$((fails+1)); fi
 done
-make -s B="$B" PROGS="$P" >/dev/null || exit 1
+make -s B="$B" PROGS="$P" test-image >/dev/null || exit 1
 for s in $SUITES; do
   case $s in
-  ktest) nice -n 19 timeout 120 node tools/run.mjs --build="$B" --init=/bin/ktest | tail -1 ;;
-  libctest) nice -n 19 timeout 120 node tools/run.mjs --build="$B" --init=/bin/libctest | tail -1 ;;
-  desktop) nice -n 19 timeout 300 node tools/shot.mjs --build="$B" --script=tools/tests/desktop.mjs --quiet | tail -3; echo "os: screenshots in $B/shots" ;;
-  sh) nice -n 19 timeout 300 node tools/run.mjs --build="$B" --init=/bin/sh --input='sh /usr/share/tests/sh-tests.sh\nexit\n' | grep -E "sh-tests:|FAIL" | tail -15 ;;
+  ktest) nice -n 19 timeout 120 node tools/run.mjs --build="$B/test" --init=/bin/ktest | tail -1 ;;
+  libctest) nice -n 19 timeout 120 node tools/run.mjs --build="$B/test" --init=/bin/libctest | tail -1 ;;
+  desktop) nice -n 19 timeout 300 node tools/shot.mjs --build="$B/test" --script=tools/tests/desktop.mjs --quiet | tail -3; echo "os: screenshots in $B/test/shots" ;;
+  sh) nice -n 19 timeout 300 node tools/run.mjs --build="$B/test" --init=/bin/sh --input='sh /usr/share/tests/sh-tests.sh\nexit\n' | grep -E "sh-tests:|FAIL" | tail -15 ;;
   esac
 done
 [ $fails -eq 0 ]

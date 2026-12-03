@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // POSIX shell conformance cases (tools/tests/sh-posix.cases).
 //
-//   node tools/tests/sh-posix.mjs --build=build-NAME [--chunk=60] [--only=FROM-TO]
-//       runs rootfs/usr/share/tests/sh-posix.sh inside UC.OS (tools/run.mjs), in chunks
+//   node tools/tests/sh-posix.mjs --build=build-NAME/test [--chunk=60] [--only=FROM-TO]
+//       runs rootfs-test/usr/share/tests/sh-posix.sh inside UC.OS (tools/run.mjs), in chunks
 //       so that no single boot runs long; prints every failure and a total; exits 1 if
 //       any case failed or a chunk did not finish.
 //   node tools/tests/sh-posix.mjs --gen [--shell=sh]
 //       runs every case with a reference shell on the host and writes the expected
-//       output and status of each into rootfs/usr/share/tests/sh-posix.sh.
+//       output and status of each into rootfs-test/usr/share/tests/sh-posix.sh.
 //   node tools/tests/sh-posix.mjs --host [--shell=sh]
 //       runs the generated script with a host shell (checks the runner itself).
 import fs from 'node:fs';
@@ -19,7 +19,7 @@ const root = new URL('../..', import.meta.url).pathname;
 const args = process.argv.slice(2);
 const opt = (n, d) => { const a = args.find((x) => x.startsWith(`--${n}=`)); return a ? a.slice(n.length + 3) : d; };
 const CASES = root + 'tools/tests/sh-posix.cases';
-const OUT = root + 'rootfs/usr/share/tests/sh-posix.sh';
+const OUT = root + 'rootfs-test/usr/share/tests/sh-posix.sh';
 
 function parseCases() {
   const lines = fs.readFileSync(CASES, 'utf8').split('\n');
