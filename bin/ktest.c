@@ -478,7 +478,12 @@ static void fs_tests(void) {
   CHECK("RENAME_NOREPLACE onto an existing name -> EEXIST", renameat2(AT_FDCWD, FS "/ra", AT_FDCWD, FS "/rb", RENAME_NOREPLACE) == -1 && errno == EEXIST);
   CHECK("RENAME_EXCHANGE swaps two names", renameat2(AT_FDCWD, FS "/ra", AT_FDCWD, FS "/rb", RENAME_EXCHANGE) == 0 && get(FS "/ra", buf, 4) == 1 && buf[0] == 'B' && get(FS "/rb", buf, 4) == 1 && buf[0] == 'A');
   CHECK("renameat2 with unknown flags -> EINVAL", renameat2(AT_FDCWD, FS "/ra", AT_FDCWD, FS "/rc", 64) == -1 && errno == EINVAL);
-  CHECK("mkfifo makes a FIFO node; opening it -> ENXIO", mkfifo(FS "/fifo", 0600) == 0 && S_ISFIFO(mode_of(FS "/fifo")) && open(FS "/fifo", O_RDONLY | O_NONBLOCK) == -1 && errno == ENXIO);
+  { /* the rest of the FIFO checks are in fiotest */
+    int fr = -1;
+    CHECK("mkfifo makes a FIFO node; a non-blocking reader opens it, a non-blocking writer without a reader -> ENXIO",
+          mkfifo(FS "/fifo", 0600) == 0 && S_ISFIFO(mode_of(FS "/fifo")) && (fr = open(FS "/fifo", O_RDONLY | O_NONBLOCK)) >= 0 &&
+          close(fr) == 0 && open(FS "/fifo", O_WRONLY | O_NONBLOCK) == -1 && errno == ENXIO);
+  }
   CHECK("mknod of a device -> EPERM", mknod(FS "/dev", S_IFCHR | 0600, 0) == -1 && errno == EPERM);
   CHECK("truncate by path, both ways", truncate(FS "/ra", 100) == 0 && lsize(FS "/ra") == 100 && truncate(FS "/ra", 0) == 0 && lsize(FS "/ra") == 0);
   CHECK("truncate a directory -> EISDIR", truncate(FS "/d", 0) == -1 && errno == EISDIR);

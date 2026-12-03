@@ -131,8 +131,10 @@ static struct inode *inode_alloc(u32 mode) {
   i->atime = i->mtime = i->ctime = vfs_now();
   return i;
 }
+void fifo_release(struct inode *i); /* pipe.c */
 static void inode_free(struct inode *i) {
   vfs_ninodes--;
+  if ((i->mode & S_IFMT) == S_IFIFO && i->priv) fifo_release(i);
   store_forget(i);
   if (i->owned) kfree(i->data);
   if (i->dir) kfree(i->dir->tab); /* the dirdata itself is part of the inode block */
@@ -285,9 +287,28 @@ int vfs_walk(struct inode *base, const char *path, int flags, struct nameidata *
   }
   return walk_full(base, path, flags, nd);
 }
+/* openat2's RESOLVE_* limits for the walk in progress (0 for every other walk), and the
+ * directory they are relative to. Only walk_full looks at them; vfs_walk_resolve calls it
+ * directly, so the fast path above never sees them. */
+static int rs_flags;
+static struct inode *rs_base;
+#define RS_SCOPED (RESOLVE_BENEATH | RESOLVE_IN_ROOT)
+#define XDEV(a, b) ((rs_flags & RESOLVE_NO_XDEV) && !(a)->kind != !(b)->kind) /* /proc is the other file system */
+int vfs_walk_resolve(struct inode *base, const char *path, int flags, int resolve, struct nameidata *nd) {
+  rs_flags = resolve;
+  rs_base = base;
+  int r = walk_full(base, path, flags, nd);
+  rs_flags = 0;
+  rs_base = NULL;
+  return r;
+}
 static __attribute__((noinline)) int walk_full(struct inode *base, const char *path, int flags, struct nameidata *nd) {
   if (!*path) return -ENOENT;
-  struct inode *root = vfs_cred_root();
+  struct inode *root = (rs_flags & RESOLVE_IN_ROOT) ? rs_base : vfs_cred_root();
+  if (rs_flags && *path == '/') {
+    if (rs_flags & RESOLVE_BENEATH) return -EXDEV;
+    if (XDEV(base, root)) return -EXDEV;
+  }
   struct inode *d = *path == '/' ? root : base;
   const char *p = path;
   int links = 0, nb = 0;
@@ -311,9 +332,13 @@ static __attribute__((noinline)) int walk_full(struct inode *base, const char *p
     struct dentry *de = NULL;
     int dot = 0;
     if (n == 1 && s[0] == '.') { c = d; dot = 1; }
-    else if (n == 2 && s[0] == '.' && s[1] == '.') { c = d == root ? d : d->dir->parent; dot = 2; }
+    else if (n == 2 && s[0] == '.' && s[1] == '.') {
+      if ((rs_flags & RESOLVE_BENEATH) && d == rs_base) return -EXDEV; /* would leave the directory */
+      c = d == root ? d : d->dir->parent; dot = 2;
+    }
     else if (d->kind) c = procfs_lookup(d, s, n);
     else { de = d_lookup(d, s, n); c = de ? de->ino : NULL; }
+    if (rs_flags && c && XDEV(d, c)) return -EXDEV;
     if (!*rest) { /* the last component */
       nd->dir = d; nd->de = de; nd->ino = c; nd->last = s; nd->lastlen = n; nd->dot = dot; nd->trailing = *p == '/';
       if (!c || !S_ISLNK(c->mode) || !((flags & W_FOLLOW) || (nd->trailing && !(flags & W_NOTRAIL)))) return 0;
@@ -321,9 +346,13 @@ static __attribute__((noinline)) int walk_full(struct inode *base, const char *p
     else if (!S_ISLNK(c->mode)) { d = c; p = rest; continue; }
     /* c is a symbolic link, and it must be followed */
     if (++links > 40) return -ELOOP;
+    if (rs_flags & RESOLVE_NO_SYMLINKS) return -ELOOP;
     if (c->kind >= K_MAGIC) { /* /proc/N/fd/M, exe, cwd, /dev/tty: straight to the object */
+      if (rs_flags & RESOLVE_NO_MAGICLINKS) return -ELOOP;
+      if (rs_flags & RS_SCOPED) return -EXDEV; /* as Linux: not safe in a scoped walk */
       struct file *f = NULL;
       struct inode *t = procfs_follow(c, &f);
+      if (rs_flags && t && XDEV(c, t)) return -EXDEV;
       if (!*rest) {
         if (!t && !f) return -ENOENT;
         nd->ino = t; nd->file = t ? NULL : f; nd->de = NULL; nd->dot = 0;
@@ -343,7 +372,11 @@ static __attribute__((noinline)) int walk_full(struct inode *base, const char *p
     u32 tl = strlen(tail);
     if ((u32)len + 1 + tl >= VFS_PATH_MAX) return -ENAMETOOLONG;
     if (tl) { out[len] = '/'; memcpy(out + len + 1, tail, tl + 1); }
-    if (out[0] == '/') d = root; /* else relative to the directory that holds the link */
+    if (out[0] == '/') { /* else relative to the directory that holds the link */
+      if (rs_flags & RESOLVE_BENEATH) return -EXDEV;
+      if (rs_flags && XDEV(d, root)) return -EXDEV;
+      d = root;
+    }
     p = out;
   }
 }

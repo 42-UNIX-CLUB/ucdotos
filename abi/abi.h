@@ -558,6 +558,92 @@ struct k_itimerval {
 #define SYS_faccessat2 439
 #define SYS_fchmodat2 452
 
+/* --- files: copies inside the kernel, select, more socket and descriptor calls, openat2
+ * (kernel/fileio.c; docs/syscalls/files.md). Offsets and lengths that Linux passes in two
+ * registers on a 32-bit machine are one 32-bit argument here, as for pread64 and
+ * fallocate; offsets passed by pointer are 64-bit (loff_t), as on Linux. --- */
+#define SYS_sync_file_range 84 /* (fd, off, nbytes, flags) */
+#define SYS_readahead 213      /* (fd, off, count) */
+#define SYS_fadvise64 223      /* (fd, off, len, advice) */
+#define SYS_pselect6 72
+#define SYS_vmsplice 75
+#define SYS_splice 76
+#define SYS_tee 77
+#define SYS_socketpair 199
+#define SYS_accept4 242
+#define SYS_recvmmsg 243
+#define SYS_sendmmsg 269
+#define SYS_close_range 436
+#define SYS_openat2 437
+#define SYS_umount2 39
+#define SYS_mount 40
+#define SYS_pivot_root 41
+#define SEEK_DATA 3
+#define SEEK_HOLE 4
+#define SPLICE_F_MOVE 1
+#define SPLICE_F_NONBLOCK 2
+#define SPLICE_F_MORE 4
+#define SPLICE_F_GIFT 8
+#define POSIX_FADV_NORMAL 0
+#define POSIX_FADV_RANDOM 1
+#define POSIX_FADV_SEQUENTIAL 2
+#define POSIX_FADV_WILLNEED 3
+#define POSIX_FADV_DONTNEED 4
+#define POSIX_FADV_NOREUSE 5
+#define SYNC_FILE_RANGE_WAIT_BEFORE 1
+#define SYNC_FILE_RANGE_WRITE 2
+#define SYNC_FILE_RANGE_WAIT_AFTER 4
+#define CLOSE_RANGE_UNSHARE 2
+#define CLOSE_RANGE_CLOEXEC 4
+#define MSG_WAITFORONE 0x10000
+struct k_mmsghdr { u32 hdr[7]; u32 len; }; /* struct mmsghdr: a struct msghdr (k_msghdr), then the byte count */
+struct open_how { u64 flags, mode, resolve; };
+#define RESOLVE_NO_XDEV 0x01
+#define RESOLVE_NO_MAGICLINKS 0x02
+#define RESOLVE_NO_SYMLINKS 0x04
+#define RESOLVE_BENEATH 0x08
+#define RESOLVE_IN_ROOT 0x10
+#define RESOLVE_CACHED 0x20
+#define F_DUPFD_QUERY 1027
+#define F_SETPIPE_SZ 1031
+#define F_GETPIPE_SZ 1032
+#ifndef PIPE_BUF
+#define PIPE_BUF 4096 /* a write of up to this many bytes to a pipe is never split */
+#endif
+/* ioctl requests every kind of file answers (as Linux's do_vfs_ioctl), and more terminal ones */
+#define FIONCLEX 0x5450
+#define FIOCLEX 0x5451
+#define FIONBIO 0x5421
+#ifndef FIONREAD
+#define FIONREAD 0x541B
+#endif
+#define TIOCINQ FIONREAD
+#define TIOCOUTQ 0x5411
+#define TIOCEXCL 0x540C
+#define TIOCNXCL 0x540D
+#define TIOCSCTTY 0x540E
+#define TIOCNOTTY 0x5422
+#define TIOCSETD 0x5423
+#define TIOCGETD 0x5424
+#define TCSBRKP 0x5425
+#define TIOCSBRK 0x5427
+#define TIOCCBRK 0x5428
+#define TIOCGSID 0x5429
+#define TCGETS2 0x802C542A
+#define TCSETS2 0x402C542B
+#define TCSETSW2 0x402C542C
+#define TCSETSF2 0x402C542D
+#define TIOCSPTLCK 0x40045431
+#define TIOCGPTLCK 0x80045439
+#define TIOCGEXCL 0x80045440
+#define TIOCGPTPEER 0x5441
+struct termios2 {
+  u32 c_iflag, c_oflag, c_cflag, c_lflag;
+  u8 c_line;
+  u8 c_cc[19];
+  u32 c_ispeed, c_ospeed;
+};
+
 #define ELOOP 40
 #define EXDEV 18
 #define ENXIO 6

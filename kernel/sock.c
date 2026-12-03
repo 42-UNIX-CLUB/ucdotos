@@ -73,7 +73,7 @@ static int sock_poll(struct file *f, int add) {
   }
   if (s->state != S_CONN) return POLLOUT;
   if (s->rx_len) m |= POLLIN;
-  if (s->hup) m |= POLLHUP | POLLIN;
+  if (s->hup) m |= POLLHUP | POLLIN | 0x2000; /* POLLRDHUP: the peer is gone, so it writes no more */
   if (s->peer && s->peer->rx_len < SOCK_BUF) m |= POLLOUT;
   if (add) {
     if (!(m & POLLIN)) wq_add(&s->rq);
@@ -91,7 +91,16 @@ static void sock_destroy(struct sock *s) {
   kfree(s);
 }
 static void sock_close(struct file *f) { sock_destroy(f->priv); }
-static const struct fops sock_fops = {sock_read, sock_write, sock_poll, sock_close, NULL};
+#define SIOCOUTQ 0x5411 /* TIOCOUTQ: bytes sent and not yet read by the peer */
+static long sock_ioctl(struct file *f, u32 cmd, u32 arg) {
+  struct sock *s = f->priv;
+  int n;
+  if (cmd == FIONREAD) n = s->state == S_CONN ? (int)s->rx_len : s->state == S_LISTEN ? s->nq : 0;
+  else if (cmd == SIOCOUTQ) n = s->state == S_CONN && s->peer ? (int)s->peer->rx_len : 0;
+  else return -ENOTTY;
+  return copy_to_user(arg, &n, 4);
+}
+static const struct fops sock_fops = {sock_read, sock_write, sock_poll, sock_close, sock_ioctl};
 int unix_sock(struct file *f) { return f->ops == &sock_fops; }
 
 static struct sock *fd_sock(int fd, struct file **fp) {
@@ -121,6 +130,43 @@ long sys_socket(int domain, int type, int proto) {
   if (fd < 0) { if (f) file_put(f); else kfree(s); return fd; }
   cur->cloexec[fd] = !!(type & O_CLOEXEC);
   return fd;
+}
+/* socketpair(AF_UNIX, SOCK_STREAM, 0, sv): two sockets already connected to each other */
+long sys_socketpair(int domain, int type, int proto, u32 usv) {
+  if (domain == AF_INET || domain == 10 /* AF_INET6 */) return -EOPNOTSUPP; /* as Linux */
+  if (domain != AF_UNIX) return -EAFNOSUPPORT;
+  if (type & ~(0xf | O_NONBLOCK | O_CLOEXEC)) return -EINVAL;
+  int t = type & 0xf;
+  if (t != SOCK_STREAM && t != SOCK_DGRAM && t != SOCK_RAW && t != 5 /* SOCK_SEQPACKET */) return -94; /* ESOCKTNOSUPPORT, as Linux */
+  if (t != SOCK_STREAM) return -EINVAL; /* datagram and seqpacket unix sockets are not built (Linux has them) */
+  if (proto && proto != AF_UNIX) return -EPROTONOSUPPORT;
+  if (!user_ok(usv, 8)) return -EFAULT;
+  struct sock *a = kzalloc(sizeof *a), *b = kzalloc(sizeof *b);
+  if (a) a->rx = kmalloc(SOCK_BUF);
+  if (b) b->rx = kmalloc(SOCK_BUF);
+  int fl = O_RDWR | (type & O_NONBLOCK);
+  struct file *fa = a && b && a->rx && b->rx ? file_new(&sock_fops, NULL, fl, a) : NULL;
+  struct file *fb = fa ? file_new(&sock_fops, NULL, fl, b) : NULL;
+  if (!fb) {
+    if (fa) kfree(fa);
+    if (a) kfree(a->rx);
+    if (b) kfree(b->rx);
+    kfree(a); kfree(b);
+    return -ENOMEM;
+  }
+  a->state = b->state = S_CONN;
+  a->peer = b; b->peer = a;
+  int fds[2];
+  fds[0] = fd_alloc(cur, fa, 0);
+  fds[1] = fds[0] >= 0 ? fd_alloc(cur, fb, 0) : -EMFILE;
+  if (fds[1] < 0) {
+    if (fds[0] >= 0) cur->fd[fds[0]] = NULL;
+    file_put(fa); file_put(fb);
+    return -EMFILE;
+  }
+  cur->cloexec[fds[0]] = cur->cloexec[fds[1]] = !!(type & O_CLOEXEC);
+  copy_to_user(usv, fds, 8); /* checked above */
+  return 0;
 }
 long sys_bind(int fd, u32 uaddr, u32 len) {
   struct sock *s = fd_sock(fd, NULL);

@@ -136,6 +136,7 @@ first nine and fails if any check fails. Counts as of 2026-11-27.
 | kernel | `node tools/run.mjs --build=B --init=/bin/ktest` | `ktest: 344 checks, 0 failed` |
 | kernel, in a session entitled to administration | `node tools/run.mjs --build=B --init=/bin/ktest --args=users --admin` | `ktest: 61 checks, 0 failed` |
 | C library | `node tools/run.mjs --build=B --init=/bin/libctest` | `libctest: 335 checks, 0 failed` |
+| file calls | `node tools/run.mjs --build=B --init=/bin/fiotest` (`--args=bench` for bytes per second) | `fiotest: 141 checks, 0 failed` |
 | shell and tools | `node tools/run.mjs --build=B --init=/bin/sh --input='sh /usr/share/tests/sh-tests.sh\nexit\n'` | `sh-tests: 250 checks, 250 passed, 0 failed` |
 | .uconf parser | `node tools/run.mjs --build=B --init=/bin/uconftest` (part of `make test`); natively: `cc -Ilibuconf bin/uconftest.c libuconf/uconf.c` | `uconftest: 66 checks, 0 failed` |
 | sound | `node tools/tests/audio.mjs --build=B` | `audiotest: 37 checks, 0 failed` |
@@ -151,7 +152,7 @@ The network and router suites are also in the image as `~/net-tests.sh` (see NET
 Component suites:
 
 | Component | Where | How | Last reported |
-| kernel fuzzer | `bin/kfuzz.c` | `node tools/run.mjs --build=B --init=/bin/kfuzz --args="regress"` replays the kept seeds, then runs ktest; `--args="SEED CALLS"` for a new seed | 7 kept seeds pass; one unexplained trap on seed 306, not reproduced |
+| kernel fuzzer | `bin/kfuzz.c` | `node tools/run.mjs --build=B --init=/bin/kfuzz --args="regress"` replays the kept seeds, then runs ktest; `--args="SEED CALLS"` for a new seed; add `files` for the calls of `kernel/fileio.c` and `openat2` (opt-in, so the kept seeds keep their sequences) | 7 kept seeds pass; one unexplained trap on seed 306, not reproduced |
 |---|---|---|---|
 | terminal parser | `bin/term/tests/test_vt.c`, `fuzz_vt.c` | native, `bin/term/tests/run_tests.sh` | 315 checks; 30 MB fuzz clean |
 | terminal vs reference | `bin/term/tests/conformance.py` | native, needs `pyte` in a venv | 0 cell differences |

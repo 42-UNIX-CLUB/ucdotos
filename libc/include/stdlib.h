@@ -47,4 +47,10 @@ char *realpath(const char *, char *);
 int mkstemp(char *);
 int mkstemps(char *, int);
 char *mkdtemp(char *);
+/* ---- appended (libc/src/fileio.c): pseudo-terminals ---- */
+int posix_openpt(int);
+int grantpt(int);
+int unlockpt(int);
+char *ptsname(int);
+int ptsname_r(int, char *, size_t);
 #endif

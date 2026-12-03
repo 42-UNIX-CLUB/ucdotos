@@ -146,31 +146,7 @@ char *dirname(char *p) {
   return p;
 }
 
-/* ---- select, on top of ppoll ---- */
-int select(int nfds, fd_set *rd, fd_set *wr, fd_set *ex, struct timeval *tv) {
-  struct pollfd pf[FD_SETSIZE];
-  int n = 0;
-  if (nfds > FD_SETSIZE) nfds = FD_SETSIZE;
-  for (int fd = 0; fd < nfds; fd++) {
-    short ev = (rd && FD_ISSET(fd, rd) ? POLLIN : 0) | (wr && FD_ISSET(fd, wr) ? POLLOUT : 0);
-    if (ev || (ex && FD_ISSET(fd, ex))) { pf[n].fd = fd; pf[n].events = ev; pf[n].revents = 0; n++; }
-  }
-  int ms = tv ? (int)(tv->tv_sec * 1000 + (tv->tv_usec + 999) / 1000) : -1;
-  int r = poll(pf, n, ms);
-  if (r < 0) return -1;
-  if (rd) FD_ZERO(rd);
-  if (wr) FD_ZERO(wr);
-  if (ex) FD_ZERO(ex);
-  int count = 0;
-  for (int i = 0; i < n; i++) {
-    int fd = pf[i].fd;
-    short re = pf[i].revents;
-    if (rd && (re & (POLLIN | POLLHUP | POLLERR))) FD_SET(fd, rd), count++;
-    if (wr && (re & (POLLOUT | POLLERR))) FD_SET(fd, wr), count++;
-  }
-  if (tv) tv->tv_sec = tv->tv_usec = 0;
-  return count;
-}
+/* select and pselect: libc/src/fileio.c (the kernel's pselect6) */
 
 /* ---- locale: only "C" ---- */
 char *setlocale(int cat, const char *name) {

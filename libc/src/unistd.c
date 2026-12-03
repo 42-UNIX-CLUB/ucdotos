@@ -52,7 +52,13 @@ int lstat(const char *p, struct stat *st) { return __sysret(__syscall4(SYS_newfs
 int fstat(int fd, struct stat *st) { return __sysret(__syscall2(SYS_fstat, fd, st)); }
 int access(const char *p, int mode) { return __sysret(__syscall3(SYS_faccessat, AT_FDCWD, p, mode)); }
 int ftruncate(int fd, off_t n) { return __sysret(__syscall2(SYS_ftruncate, fd, n)); }
-int isatty(int fd) { struct stat st; return fstat(fd, &st) == 0 && S_ISCHR(st.st_mode); }
+int isatty(int fd) { /* as glibc: a terminal answers TCGETS (/dev/null does not); errno ENOTTY or EBADF otherwise */
+  struct termios t;
+  long r = __syscall3(SYS_ioctl, fd, TCGETS, &t);
+  if (r == 0) return 1;
+  errno = (int)-r;
+  return 0;
+}
 pid_t getpid(void) { return __syscall0(SYS_getpid); }
 pid_t getppid(void) { return __syscall0(SYS_getppid); }
 uid_t getuid(void) { return __syscall0(SYS_getuid); }

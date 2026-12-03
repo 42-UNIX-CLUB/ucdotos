@@ -431,7 +431,7 @@ The full reference for the file system is `docs/VFS-NOTES.md`; persistence is
 - One in-memory tree of `struct inode`. Names up to 255 bytes, paths up to 4096 bytes
   for file system calls (255 for the program path of `spawn` and `execve`). Symbolic
   links (at most 40 per walk, then `ELOOP`), hard links (not for directories), FIFO and
-  socket nodes (a FIFO cannot be opened yet: `ENXIO`), `chroot`, no mount points. An empty
+  socket nodes (a FIFO opens as a pipe, waiting for the other side), `chroot`, no mount points. An empty
   path names nothing (`ENOENT`), as on Linux; a relative path with a directory descriptor
   that is not a directory is `ENOTDIR`.
 - **Modes, owners, times.** All 12 mode bits, uid and gid are stored and reported. New
@@ -860,7 +860,7 @@ time unistd` and `sys/{ioctl,select,stat,syscall,sysinfo,time,types,utsname,wait
   kernel's copies are larger, and there the bigger functions measured slower).
 - stdio with buffering, the `scanf` family, `getline`, `popen`/`system` (they spawn
   `/bin/sh -c`), a full `math.h` written here (within 1 to 3 ulp of glibc), `qsort`,
-  `strtod`, `getopt`, termios wrappers, `select` on top of `ppoll`.
+  `strtod`, `getopt`, termios wrappers, `select` and `pselect` on the kernel's `pselect6`.
 - `spawn()` and `spawnp()` in `unistd.h` are the process-creation API.
 - `fork()` and `vfork()` work in programs built with the stack transform (section 5) and
   fail with `ENOSYS` elsewhere; `fork_call()`, the `exec*` family, `posix_spawn`,

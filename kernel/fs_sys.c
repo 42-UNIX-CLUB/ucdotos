@@ -61,6 +61,8 @@ static long install(struct file *f, int flags) {
   return fd;
 }
 long store_need_data(struct inode *i); /* store.c: 0, or -ERESTARTSYS while the contents load */
+struct file *fifo_open(struct inode *i, int flags, long *err); /* pipe.c */
+int vfs_walk_resolve(struct inode *base, const char *path, int flags, int resolve, struct nameidata *nd); /* vfs.c */
 int procfs_writable(struct inode *i);
 /* Everything open does after the walk; the common case (an existing regular file or a
  * directory, opened for reading or writing without O_CREAT, O_TRUNC, O_PATH) is handled by
@@ -113,7 +115,9 @@ static __attribute__((noinline)) long open_nd(struct nameidata *nd, int flags, i
         if ((flags & O_TRUNC) && acc != O_RDONLY && (err = reg_truncate(i, 0))) return err;
         f = file_new(&reg_fops, i, flags, NULL);
       }
-    } else return -ENXIO; /* FIFOs and sockets cannot be opened (named FIFOs: see VFS-NOTES.md) */
+    } else if (type == S_IFIFO) { /* a named FIFO: may wait for the other side (kernel/pipe.c) */
+      if (!(f = fifo_open(i, flags, &err))) return err;
+    } else return -ENXIO; /* a socket cannot be opened, as on Linux */
   }
   if (!f) return -ENOMEM;
   return install(f, flags);
@@ -143,6 +147,49 @@ long fs_openat(int dirfd, u32 upath, int flags, int mode) {
     return f ? install(f, flags) : -ENOMEM;
   }
   return open_nd(&nd, flags, mode);
+}
+
+/* ---- openat2(dirfd, path, struct open_how *, size): openat with every flag checked, and
+ * limits on how the path may resolve (RESOLVE_*, handled by vfs_walk_resolve) ---- */
+#define OPEN_KNOWN (O_ACCMODE | O_CREAT | O_EXCL | O_NOCTTY | O_TRUNC | O_APPEND | O_NONBLOCK | O_DSYNC | \
+                    O_LARGEFILE | O_DIRECTORY | O_NOFOLLOW | O_NOATIME | O_CLOEXEC | O_PATH | O_TMPFILE | O_SYNC | \
+                    020000 /* O_ASYNC */ | 040000 /* O_DIRECT */)
+static long fs_openat2(int dirfd, u32 upath, u32 uhow, u32 size) {
+  struct open_how how;
+  if (size < sizeof how) return -EINVAL;
+  if (size > 4096) return -E2BIG; /* Linux's limit: a page */
+  if (copy_from_user(&how, uhow, sizeof how)) return -EFAULT;
+  for (u32 at = sizeof how; at < size; at++) { /* a newer, larger struct: what we do not know must be zero */
+    u8 b;
+    if (copy_from_user(&b, uhow + at, 1)) return -EFAULT;
+    if (b) return -E2BIG;
+  }
+  if (how.flags & ~(u64)OPEN_KNOWN) return -EINVAL;
+  int flags = (int)how.flags;
+  int tmp = (flags & O_TMPFILE) == O_TMPFILE;
+  if ((flags & O_CREAT) || tmp) { if (how.mode & ~07777ull) return -EINVAL; }
+  else if (how.mode) return -EINVAL;
+  if ((flags & O_PATH) && (flags & ~(O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC))) return -EINVAL;
+  if (how.resolve & ~0x3full) return -EINVAL;
+  if ((how.resolve & RESOLVE_BENEATH) && (how.resolve & RESOLVE_IN_ROOT)) return -EINVAL;
+  if ((how.resolve & RESOLVE_CACHED) && ((flags & (O_CREAT | O_TRUNC)) || tmp)) return -EAGAIN;
+  if (tmp) return -EOPNOTSUPP; /* as openat: callers fall back to a named file */
+  char path[VFS_PATH_MAX];
+  long err = path_from_user(path, upath);
+  if (err < 0) return err;
+  if (!path[0]) return -ENOENT;
+  struct inode *base = cur->cwd;
+  if (dirfd != AT_FDCWD && (path[0] != '/' || (how.resolve & (RESOLVE_BENEATH | RESOLVE_IN_ROOT)))) {
+    struct file *f = fd_get(dirfd);
+    if (!f) return -EBADF;
+    if (!f->ino || !S_ISDIR(f->ino->mode)) return -ENOTDIR;
+    base = f->ino;
+  }
+  int excl = (flags & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL);
+  struct nameidata nd;
+  /* RESOLVE_CACHED: every lookup here is in memory, so it never has to wait */
+  if ((err = vfs_walk_resolve(base, path, (flags & O_NOFOLLOW) || excl ? 0 : W_FOLLOW, (int)(how.resolve & 0x1f), &nd))) return err;
+  return open_nd(&nd, flags, (int)how.mode);
 }
 
 /* ---- stat ---- */
@@ -787,7 +834,7 @@ static long rw_vec(int wr, int fd, u32 uiov, int cnt, int positioned, u32 pos) {
   long (*op)(struct file *, u32, u32) = wr ? f->ops->write : f->ops->read;
   if (!op) return (!wr && f->ino && S_ISDIR(f->ino->mode)) ? -EISDIR : -EINVAL;
   if (cnt < 0 || cnt > 1024) return -EINVAL;
-  if (positioned && !f->ino) return -ESPIPE;
+  if (positioned && (!f->ino || (f->ino->mode & S_IFMT) == S_IFIFO)) return -ESPIPE;
   u32 saved = f->off;
   int app = f->flags & O_APPEND;
   if (positioned) { f->off = pos; f->flags &= ~O_APPEND; }
@@ -821,6 +868,7 @@ out:
 long fs_syscall(long nr, long a, long b, long c, long d, long e) {
   switch (nr) {
   case SYS_openat: return fs_openat(a, b, c, d);
+  case SYS_openat2: return fs_openat2(a, b, c, d);
   case SYS_fstat: return fs_fstat(a, b);
   case SYS_newfstatat: return fs_newfstatat(a, b, c, d);
   case SYS_statx: return fs_statx(a, b, c, d, e);

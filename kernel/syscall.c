@@ -2,6 +2,9 @@
 /* The system call table. Numbers and semantics follow Linux's generic table. */
 #include "kernel.h"
 long proc_wait(int pid, u32 ustatus, int options);
+long fio_syscall(long nr, long a, long b, long c, long d, long e, long f); /* kernel/fileio.c */
+long fio_ioctl(int fd, u32 cmd, u32 arg);
+long fio_fcntl(int fd, int cmd, long arg);
 int reg_truncate(struct inode *i, u32 size);
 struct file *dev_open(struct inode *i, int flags);
 
@@ -28,7 +31,11 @@ static long sys_write(int fd, u32 ubuf, u32 len) {
 static long sys_lseek(int fd, long off, int whence) {
   struct file *f = fd_get(fd);
   if (!f) return -EBADF;
-  if (!f->ino || ((f->ino->mode & S_IFMT) == S_IFCHR && f->ino->dev != DEV_FB)) return -ESPIPE;
+  if (!f->ino || ((f->ino->mode & S_IFMT) == S_IFCHR && f->ino->dev != DEV_FB) || (f->ino->mode & S_IFMT) == S_IFIFO) return -ESPIPE;
+  if (whence == SEEK_DATA || whence == SEEK_HOLE) { /* no holes: all data up to the end, then the end */
+    if (off < 0 || (u32)off >= f->ino->size) return -ENXIO;
+    return f->off = whence == SEEK_DATA ? (u32)off : f->ino->size;
+  }
   s64 base = whence == SEEK_SET ? 0 : whence == SEEK_CUR ? (s64)f->off : whence == SEEK_END ? (s64)f->ino->size : -1;
   /* the result must fit the 32-bit return value without looking like an error */
   if (base < 0 || base + off < 0 || base + off > 0x7fffffff) return -EINVAL;
@@ -70,7 +77,7 @@ static long sys_fcntl(int fd, int cmd, long arg) {
   case F_OFD_GETLK: case F_OFD_SETLK: case F_OFD_SETLKW: return fs_fcntl_lock(f, cmd, arg);
   case F_DUPFD_CLOEXEC: { long r = sys_dup(fd, arg); if (r >= 0) cur->cloexec[r] = 1; return r; }
   }
-  return -EINVAL;
+  return fio_fcntl(fd, cmd, arg); /* pipe sizes and the rest: kernel/fileio.c */
 }
 static long sys_pipe2(u32 ufds, int flags) {
   struct file *r, *w;
@@ -225,7 +232,7 @@ static long sys_kill(int pid, int sig) { return sys_kill2(pid, sig); } /* kernel
 static long sys_prw(int wr, int fd, u32 ubuf, u32 len, u32 pos) {
   struct file *f = fd_get(fd);
   if (!f) return -EBADF;
-  if (!f->ino) return -ESPIPE;
+  if (!f->ino || (f->ino->mode & S_IFMT) == S_IFIFO) return -ESPIPE;
   if ((f->flags & O_ACCMODE) == (wr ? O_RDONLY : O_WRONLY)) return -EBADF;
   if (wr ? !f->ops->write : !f->ops->read) return -EINVAL;
   u32 saved = f->off;
@@ -272,7 +279,7 @@ static __attribute__((noinline)) long syscall_slow(long nr, long a, long b, long
   case SYS_fcntl: return sys_fcntl(a, b, c);
   case SYS_pipe2: return sys_pipe2(a, b);
   case SYS_sysinfo: return sys_sysinfo(a);
-  case SYS_ioctl: { struct file *fl = fd_get(a); return !fl ? -EBADF : fl->ops->ioctl ? fl->ops->ioctl(fl, b, c) : -ENOTTY; }
+  case SYS_ioctl: return fio_ioctl(a, b, c); /* kernel/fileio.c */
   case SYS_ppoll: return sys_ppoll(a, b, c);
   case SYS_nanosleep: return sys_nanosleep(a);
   case SYS_clock_gettime: return sys_clock_gettime(a, b);
@@ -315,6 +322,7 @@ static __attribute__((noinline)) long syscall_slow(long nr, long a, long b, long
   case SYS_rt_sigaction: case SYS_rt_sigprocmask: case SYS_rt_sigpending: case SYS_rt_sigsuspend:
   case SYS_tgkill: case SYS_sigtake: case SYS_setitimer: case SYS_getitimer:
     return sys_signal_call(nr, a, b, c, d);
+  case SYS_sendfile: case SYS_copy_file_range: case SYS_splice: case SYS_tee: case SYS_vmsplice: case SYS_pselect6: case SYS_close_range: case SYS_fadvise64: case SYS_readahead: case SYS_sync_file_range: case SYS_socketpair: case SYS_accept4: case SYS_recvmmsg: case SYS_sendmmsg: case SYS_mount: case SYS_umount2: case SYS_pivot_root: return fio_syscall(nr, a, b, c, d, e, f); /* kernel/fileio.c */
   }
   return fs_syscall(nr, a, b, c, d, e); /* file system calls: kernel/fs_sys.c */
 }

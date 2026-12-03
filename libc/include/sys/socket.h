@@ -42,4 +42,11 @@ int getsockname(int fd, struct sockaddr *addr, socklen_t *len);
 int getpeername(int fd, struct sockaddr *addr, socklen_t *len);
 ssize_t sendmsg(int fd, const struct msghdr *msg, int flags);
 ssize_t recvmsg(int fd, struct msghdr *msg, int flags);
+/* ---- appended (libc/src/fileio.c) ---- */
+struct mmsghdr { struct msghdr msg_hdr; unsigned msg_len; };
+struct timespec;
+int socketpair(int domain, int type, int protocol, int sv[2]);
+int accept4(int fd, struct sockaddr *addr, socklen_t *len, int flags);
+int sendmmsg(int fd, struct mmsghdr *vec, unsigned vlen, int flags);
+int recvmmsg(int fd, struct mmsghdr *vec, unsigned vlen, int flags, struct timespec *timeout);
 #endif

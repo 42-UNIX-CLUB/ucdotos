@@ -21,6 +21,8 @@ struct pty {
   waitq in_wq, out_rq, out_wq;
   int fg_pgid;
   int master_open, slave_refs, slave_ever;
+  u8 locked, excl;    /* TIOCSPTLCK (new terminals start unlocked here), TIOCEXCL */
+  int sid;            /* the session that owns the terminal, from TIOCSPGRP; 0 = not known */
 };
 static struct pty ptys[NPTY];
 
@@ -64,9 +66,13 @@ static void kill_foreground(struct pty *t, int sig) {
 }
 /* The terminal went away: everything in its session dies, the shell included. */
 static void hangup(struct pty *t) {
-  /* The session is the one the foreground job belongs to. If that is also the session of
-   * whoever is closing the terminal (no shell ever called setsid), only the job is killed. */
-  int session = 0;
+  /* The session is the terminal's own: the one whose member last set its foreground group
+   * (TIOCSPGRP). Before that, the session of the foreground job. Guessing from the group
+   * alone was wrong once pids are reused: a stale group number could name a process of
+   * another session (kfuzz found init getting SIGHUP that way). If that is also the
+   * session of whoever is closing the terminal (no shell ever called setsid), only the job
+   * is killed. */
+  int session = t->sid;
   for (int i = 1; i < NPROC && !session; i++)
     if (procs[i].state == P_RUN && procs[i].pgid == t->fg_pgid) session = procs[i].sid;
   if (!session || session == cur->sid) { kill_foreground(t, 1); return; }
@@ -169,6 +175,65 @@ static int pts_poll(struct file *f, int add) {
   if (add) { if (!(m & (POLLIN | POLLHUP))) wq_add(&t->in_wq); if (!(m & POLLOUT)) wq_add(&t->out_wq); }
   return m;
 }
+static const struct fops ptm_fops;
+static int int_out(u32 arg, int v) { return copy_to_user(arg, &v, 4); }
+/* The less common requests: queue sizes, locking, the peer, termios2 */
+static long tty_ioctl_more(struct file *f, struct pty *t, u32 cmd, u32 arg) {
+  int master = f->ops == &ptm_fops, v;
+  switch (cmd) {
+  case FIONREAD: return int_out(arg, master ? (int)t->out_len : (int)t->in_len);
+  case TIOCOUTQ: return int_out(arg, master ? 0 : (int)t->out_len);
+  case TIOCSPTLCK:
+    if (!master) return -ENOTTY;
+    if (copy_from_user(&v, arg, 4)) return -EFAULT;
+    t->locked = !!v;
+    return 0;
+  case TIOCGPTLCK: return master ? int_out(arg, t->locked) : -ENOTTY;
+  case TIOCEXCL: t->excl = 1; return 0;
+  case TIOCNXCL: t->excl = 0; return 0;
+  case TIOCGEXCL: return int_out(arg, t->excl);
+  case TIOCNOTTY: return 0;
+  case TIOCGETD: return int_out(arg, 0); /* N_TTY, the only line discipline */
+  case TIOCSETD:
+    if (copy_from_user(&v, arg, 4)) return -EFAULT;
+    return v == 0 ? 0 : -EINVAL;
+  case TCSBRKP: case TIOCSBRK: case TIOCCBRK: return 0; /* no line to break */
+  case TIOCGSID: /* the session of the foreground job */
+    for (int i = 1; i < NPROC; i++)
+      if (t->fg_pgid && procs[i].state == P_RUN && procs[i].pgid == t->fg_pgid) return int_out(arg, procs[i].sid);
+    return -ENOTTY;
+  case TCGETS2: {
+    struct termios2 t2;
+    memset(&t2, 0, sizeof t2);
+    memcpy(&t2, &t->tio, sizeof t->tio);
+    t2.c_ispeed = t2.c_ospeed = 38400; /* B38400 in c_cflag */
+    return copy_to_user(arg, &t2, sizeof t2);
+  }
+  case TCSETS2: case TCSETSW2: case TCSETSF2: {
+    struct termios2 t2;
+    if (copy_from_user(&t2, arg, sizeof t2)) return -EFAULT;
+    if ((t->tio.c_lflag & ICANON) && !(t2.c_lflag & ICANON)) line_commit(t);
+    if (cmd == TCSETSF2) { t->in_len = 0; t->line_len = 0; }
+    memcpy(&t->tio, &t2, sizeof t->tio);
+    if (t->in_len) wq_wake(&t->in_wq);
+    return 0;
+  }
+  case TIOCGPTPEER: { /* open the slave from the master, without a path */
+    if (!master) return -ENOTTY;
+    if (arg & ~(O_ACCMODE | O_NOCTTY | O_NONBLOCK | O_CLOEXEC)) return -EINVAL;
+    char path[32];
+    snprintf(path, sizeof path, "/dev/pts/%d", t->index);
+    struct inode *node = vfs_lookup(vfs_root, path);
+    struct file *sf = node && !t->locked ? pty_open_slave(node, arg & ~O_CLOEXEC) : NULL;
+    if (!sf) return -EIO;
+    int fd = fd_alloc(cur, sf, 0);
+    if (fd < 0) { file_put(sf); return fd; }
+    cur->cloexec[fd] = !!(arg & O_CLOEXEC);
+    return fd;
+  }
+  }
+  return -ENOTTY;
+}
 static long tty_ioctl(struct file *f, u32 cmd, u32 arg) {
   struct pty *t = f->priv;
   switch (cmd) {
@@ -195,7 +260,7 @@ static long tty_ioctl(struct file *f, u32 cmd, u32 arg) {
     int g;
     if (copy_from_user(&g, arg, 4)) return -EFAULT;
     if (g <= 0) return -EINVAL;
-    for (int i = 1; i < NPROC; i++) if (procs[i].state != P_FREE && procs[i].pgid == g) { t->fg_pgid = g; return 0; }
+    for (int i = 1; i < NPROC; i++) if (procs[i].state != P_FREE && procs[i].pgid == g) { t->fg_pgid = g; t->sid = cur->sid; return 0; }
     return -ESRCH;
   }
   case 0x540B: t->in_len = 0; t->line_len = 0; return 0; /* TCFLSH */
@@ -203,7 +268,7 @@ static long tty_ioctl(struct file *f, u32 cmd, u32 arg) {
   case TIOCGPTN: return copy_to_user(arg, &t->index, 4);
   case 0x540E: return 0; /* TIOCSCTTY */
   }
-  return -ENOTTY;
+  return tty_ioctl_more(f, t, cmd, arg);
 }
 static void pty_release(struct pty *t) {
   if (t->master_open || t->slave_refs) return;
@@ -298,7 +363,8 @@ struct file *pty_open_master(struct inode *ino, int flags) {
 }
 struct file *pty_open_slave(struct inode *ino, int flags) {
   struct pty *t = &ptys[ino->dev - DEV_PTS0];
-  if (!t->used || !t->master_open) return NULL;
+  if (!t->used || !t->master_open || t->locked) return NULL;
+  if (t->excl && t->slave_refs && fscred[cur->pid].euid != 0) return NULL; /* TIOCEXCL */
   struct file *f = file_new(&pts_fops, ino, flags, t);
   if (!f) return NULL;
   t->slave_refs++;

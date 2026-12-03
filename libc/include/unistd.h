@@ -125,4 +125,11 @@ int pause(void);
 int migrate_call(void (*fn)(void));
 int migrate(void); /* the same, carrying on where it was called: needs the stack transform (USE_FORK) */
 int __migrate_ranges(unsigned *out, int cap, unsigned low);
+/* ---- appended (libc/src/fileio.c) ---- */
+#ifndef _LOFF_T_DEFINED
+#define _LOFF_T_DEFINED
+typedef long long loff_t;
+#endif
+ssize_t copy_file_range(int, loff_t *, int, loff_t *, size_t, unsigned);
+int close_range(unsigned, unsigned, int);
 #endif

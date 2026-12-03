@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* kfuzz: a system call fuzzer for the kernel.
  *
- *   kfuzz SEED ITERATIONS [v] [p=N] [t=SECONDS] [noktest] [big]
+ *   kfuzz SEED ITERATIONS [v] [p=N] [t=SECONDS] [noktest] [big] [files]
  *
  * The first process is the supervisor. It sets up one object of every kind (files, a
  * directory, pipes with and without a reader or writer, ptys with each end closed,
@@ -17,6 +17,9 @@
  * created, compares the kernel heap with the figure from before the run, then runs
  * /bin/ktest in the same boot and reports its exit status. Last line:
  *   kfuzz: PASS ...   or   kfuzz: FAIL ...
+ *
+ * "files" adds the calls of kernel/fileio.c and openat2 (case 61); without it the random
+ * sequence of every seed stays what it was, so the kept seeds still reproduce.
  *
  * "big" also lets file sizes between 64 MiB and 2 GiB through (the kernel then really
  * allocates that much). "v" prints every call before it is made, with its path strings,
@@ -102,7 +105,7 @@ enum {
   F_FB, F_EVENT, F_NULL, F_ZERO, F_RANDOM,
   F_LAST
 };
-static int sup_pid, sup_ppid, verbose, big;
+static int sup_pid, sup_ppid, verbose, big, files; /* files: also the calls of kernel/fileio.c (case 61) */
 /* Sizes and offsets between 64 MiB and 2 GiB make the kernel really allocate that much
  * (wasm memory never shrinks). Unless "big" is given, fold them below 64 MiB. Values of
  * 2 GiB and more are kept: the kernel must refuse them without allocating. */
@@ -357,6 +360,14 @@ static long do_call5(const char *name, long nr, long a0, long a1, long a2, long 
   return r;
 }
 #define C5(nr, a, b, c, d, e) do_call5(#nr, nr, (long)(a), (long)(b), (long)(c), (long)(d), (long)(e))
+static long do_call6(const char *name, long nr, long a0, long a1, long a2, long a3, long a4, long a5) {
+  long a[4] = {a0, a1, a2, a3};
+  show(name, nr, 4, a);
+  long r = __syscall6(nr, a0, a1, a2, a3, a4, a5);
+  if (verbose) say(" [, %#lx, %#lx] = %ld\n", (unsigned long)a4, (unsigned long)a5, r);
+  return r;
+}
+#define C6(nr, a, b, c, d, e, f) do_call6(#nr, nr, (long)(a), (long)(b), (long)(c), (long)(d), (long)(e), (long)(f))
 
 /* Short sequences with correct arguments, to reach states random calls rarely reach. */
 static void macro(void) {
@@ -465,7 +476,7 @@ static void one_call(void) {
   if (chance(15)) { macro(); return; }
   long len, n;
   int fd;
-  switch (below(61)) {
+  switch (below(files ? 62 : 61)) { /* without "files", the kept seeds' sequences stay as they were */
   case 0: fd = gen_fd(); if (!is_input(fd)) C3(SYS_read, fd, gen_ptr(), gen_len()); break;
   case 1: C3(SYS_write, gen_fd(), gen_ptr(), gen_len()); break;
   case 2: C4(SYS_openat, gen_mut_dirfd(), gen_mut_path(), gen_int() & (O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC | O_APPEND | O_NONBLOCK | O_DIRECTORY | O_CLOEXEC), gen_int()); break;
@@ -610,6 +621,46 @@ static void one_call(void) {
       if (chance(50)) C2(SYS_fchmod, fd, gen_int()); else C3(SYS_fchown, fd, chance(50) ? -1 : gen_int(), gen_int()); break; }
     }
     break;
+  case 61: { /* the calls of kernel/fileio.c and openat2, with "files" */
+    long long *off = (long long *)(scratch + 3000);
+    off[0] = chance(80) ? (long long)below(70000) : (long long)gen_int() << (chance(50) ? 20 : 0);
+    off[1] = chance(80) ? (long long)below(70000) : -1;
+    long po = chance(40) ? 0 : chance(90) ? (long)off : gen_ptr(), po2 = chance(40) ? 0 : chance(90) ? (long)(off + 1) : gen_ptr();
+    int in = gen_fd(), out = gen_fd();
+    if (is_input(in)) break;
+    long ln = chance(80) ? (long)below(100000) : gen_len();
+    switch (below(14)) {
+    case 0: C4(SYS_sendfile, out, in, po, ln); break;
+    case 1: C6(SYS_copy_file_range, in, po, out, po2, ln, chance(90) ? 0 : gen_int()); break;
+    case 2: C6(SYS_splice, in, po, out, po2, ln, chance(80) ? (long)below(16) : gen_int()); break;
+    case 3: C4(SYS_tee, in, out, ln, chance(80) ? (long)below(16) : gen_int()); break;
+    case 4: { long *iov = (long *)(scratch + 2000);
+      for (int k = 0; k < 8; k++) { iov[2 * k] = chance(80) ? (long)(scratch + 4096 + below(60000)) : gen_ptr(); iov[2 * k + 1] = chance(80) ? (long)below(1000) : gen_len(); }
+      C4(SYS_vmsplice, in, chance(90) ? (long)iov : gen_ptr(), chance(90) ? (long)below(9) : gen_int(), below(16)); break; }
+    case 5: { unsigned *sets = (unsigned *)(scratch + 3100); fill_random(sets, 24);
+      long *sig = (long *)(scratch + 3200); sig[0] = chance(50) ? 0 : (long)(scratch + 3300); sig[1] = chance(90) ? 8 : gen_int();
+      C6(SYS_pselect6, chance(90) ? (long)below(70) : gen_int(), chance(80) ? (long)sets : gen_ptr(), chance(50) ? (long)(sets + 2) : 0, chance(30) ? (long)(sets + 4) : 0,
+         chance(30) ? 0 : gen_timespec(), chance(70) ? 0 : (long)sig); break; }
+    case 6: { int a = chance(90) ? 62 + (int)below(4) : gen_int(); C3(SYS_close_range, a, chance(80) ? a + (long)below(4) : gen_int(), chance(80) ? CLOSE_RANGE_CLOEXEC : gen_int()); break; }
+    case 7: C4(SYS_fadvise64, in, gen_int(), gen_int(), chance(80) ? (long)below(7) : gen_int()); break;
+    case 8: if (chance(50)) C3(SYS_readahead, in, gen_int(), gen_len()); else C4(SYS_sync_file_range, out, gen_int(), gen_int(), chance(80) ? (long)below(9) : gen_int()); break;
+    case 9: C4(SYS_socketpair, chance(90) ? 1 : gen_int(), chance(80) ? (long)(1 | (gen_int() & (O_NONBLOCK | O_CLOEXEC))) : gen_int(), chance(90) ? 0 : gen_int(), chance(90) ? (long)(scratch + 200) : gen_ptr()); break;
+    case 10: C4(SYS_accept4, in, chance(50) ? 0 : gen_ptr(), chance(50) ? 0 : gen_ptr(), chance(80) ? (long)(gen_int() & (O_NONBLOCK | O_CLOEXEC)) : gen_int()); break;
+    case 11: { long *m = (long *)(scratch + 5000), *iov = (long *)(scratch + 5200);
+      for (int k = 0; k < 4; k++) { iov[2 * k] = (long)(scratch + 6000 + 1000 * k); iov[2 * k + 1] = below(1200); m[8 * k] = 0; m[8 * k + 1] = 0; m[8 * k + 2] = (long)(iov + 2 * k); m[8 * k + 3] = 1; m[8 * k + 4] = 0; m[8 * k + 5] = 0; m[8 * k + 6] = 0; m[8 * k + 7] = 0; }
+      C5(chance(50) ? SYS_sendmmsg : SYS_recvmmsg, in, chance(90) ? (long)m : gen_ptr(), chance(90) ? (long)below(5) : gen_int(), chance(80) ? MSG_DONTWAIT : gen_int(), 0); break; }
+    case 12: { unsigned long long *how = (unsigned long long *)(scratch + 3500);
+      how[0] = chance(80) ? (unsigned long long)(gen_int() & (O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC | O_NONBLOCK | O_DIRECTORY | O_NOFOLLOW | O_PATH)) : (unsigned long long)gen_int();
+      how[1] = chance(70) ? 0 : 0644; how[2] = chance(70) ? below(64) : (unsigned long long)gen_int(); how[3] = chance(90) ? 0 : 1;
+      C4(SYS_openat2, gen_mut_dirfd(), chance(70) ? gen_mut_path() : gen_ro_path(), chance(90) ? (long)how : gen_ptr(), chance(80) ? 24 + 8 * (long)below(2) : gen_int()); break; }
+    default: { static const long cmds[] = {F_GETPIPE_SZ, F_SETPIPE_SZ, F_DUPFD_QUERY};
+      if (chance(50)) C3(SYS_fcntl, in, cmds[below(3)], chance(70) ? (long)below(1 << 21) : gen_int());
+      else { static const long io[] = {FIONREAD, FIONBIO, FIOCLEX, FIONCLEX, TIOCOUTQ, TIOCGPTPEER, TIOCSPTLCK, TCGETS2, TCSETS2, TIOCGSID, TIOCEXCL, TIOCNXCL};
+             long c = io[below(12)]; C3(SYS_ioctl, in, c, c == TIOCGPTPEER ? (long)below(4) : chance(90) ? (long)(scratch + 3600) : gen_ptr()); }
+      break; }
+    }
+    break;
+  }
   }
 }
 
@@ -646,7 +697,7 @@ static long respawns, stuck_kills, crashes;
 static int start_worker(int w) {
   struct slot *s = &slots[w];
   char a1[24], a2[24], a3[16], a4[16], a5[4];
-  int vb = verbose | big << 1;
+  int vb = verbose | big << 1 | files << 2;
   snprintf(a1, sizeof a1, "%llu", mix(seed0 ^ ((unsigned long long)w << 32) ^ s->gen));
   snprintf(a2, sizeof a2, "%ld", s->budget - s->used);
   snprintf(a3, sizeof a3, "%d", sup_pid);
@@ -854,7 +905,7 @@ static int supervisor(long iters, double tlimit, int run_ktest) {
 
 int main(int argc, char **argv) {
   if (argc >= 7 && !strcmp(argv[1], "worker")) {
-    sup_pid = atoi(argv[4]); sup_ppid = atoi(argv[5]); verbose = atoi(argv[6]) & 1; big = atoi(argv[6]) >> 1 & 1;
+    sup_pid = atoi(argv[4]); sup_ppid = atoi(argv[5]); verbose = atoi(argv[6]) & 1; big = atoi(argv[6]) >> 1 & 1; files = atoi(argv[6]) >> 2 & 1;
     return worker(parse_u64(argv[2]), atol(argv[3]));
   }
   int top = getpid() == 1 || (argc > 2 && !strcmp(argv[argc - 1], "--top"));
@@ -872,7 +923,7 @@ int main(int argc, char **argv) {
     return bad;
   }
   if (argc < 3 || !top) {
-    fprintf(stderr, "usage: kfuzz SEED ITERATIONS [v] [p=N] [t=SECONDS] [noktest] [big]   (as init, or add --top last)\n"
+    fprintf(stderr, "usage: kfuzz SEED ITERATIONS [v] [p=N] [t=SECONDS] [noktest] [big] [files]   (as init, or add --top last)\n"
                     "       kfuzz regress   (the seeds that found bugs, then ktest)\n");
     return 2;
   }
@@ -887,6 +938,7 @@ int main(int argc, char **argv) {
     else if (!strncmp(argv[i], "t=", 2)) tlimit = atof(argv[i] + 2) * 1000;
     else if (!strcmp(argv[i], "noktest")) run_ktest = 0;
     else if (!strcmp(argv[i], "big")) big = 1;
+    else if (!strcmp(argv[i], "files")) files = 1;
   }
   sup_pid = getpid();
   sup_ppid = getppid();

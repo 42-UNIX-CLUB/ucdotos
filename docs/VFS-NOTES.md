@@ -13,7 +13,7 @@ otherwise.
 | directory | `mkdirat` | `st_nlink` = 2 + subdirectories |
 | symbolic link | `symlinkat`, tar type `2` | target up to 4095 bytes; `st_size` = target length; mode 0777 |
 | hard link | `linkat`, tar type `1` | not for directories (`EPERM`) |
-| FIFO node | `mknodat(S_IFIFO)`, `mkfifo`, tar type `6` | exists, stats, lists; **opening it gives `ENXIO`** |
+| FIFO node | `mknodat(S_IFIFO)`, `mkfifo`, tar type `6` | opens as POSIX says: a reader waits for a writer and a writer for a reader; `O_NONBLOCK` reader goes on, writer gets `ENXIO`; `O_RDWR` never waits (`kernel/pipe.c`, docs/syscalls/files.md) |
 | socket node | `bind` (AF_UNIX), `mknodat(S_IFSOCK)` | as before |
 | device node | kernel only | `mknodat` of `S_IFCHR`/`S_IFBLK` gives `EPERM`; tar types `3`/`4` are skipped |
 
@@ -38,8 +38,11 @@ Changed: `openat`, `newfstatat` (honours `AT_SYMLINK_NOFOLLOW`, `AT_EMPTY_PATH`)
 (`d_type` for every kind), `fcntl` (`F_GETLK F_SETLK F_SETLKW`, the `64` forms, the
 `F_OFD_*` forms, `F_DUPFD_CLOEXEC`), `getcwd`, `chdir`, `ftruncate`.
 
-Still `ENOSYS`: `sendfile`, `copy_file_range`, `openat2`, `name_to_handle_at`, xattrs,
-`inotify`, `fanotify`, `mount`. Callers are expected to fall back.
+`sendfile`, `copy_file_range`, `splice`, `tee`, `openat2` (with every `RESOLVE_*` flag) and
+the other calls of docs/syscalls/files.md exist since 2026-12-01. Still `ENOSYS`:
+`name_to_handle_at`, xattrs, `inotify`, `fanotify`; `mount`, `umount2` and `pivot_root`
+give `EPERM` to a caller without privilege and `ENOSYS` to root. Callers are expected to
+fall back.
 
 Argument convention: one 32-bit register per argument, as for every call here. Offsets in
 `truncate`, `fallocate`, `preadv`, `pwritev` are a single 32-bit value (Linux on 32-bit
@@ -149,9 +152,11 @@ follows a link).
 
 ## Limits and what is not done
 
-- No sparse files: a file takes memory equal to its size.
+- No sparse files: a file takes memory equal to its size, and a write far past the end
+  doubles the buffer to the next power of two (measured: one byte at 256 MiB takes
+  512 MiB). Layout options in docs/syscalls/files.md section 4.1.
 - Hard links between files copied by `cp -a` become separate files.
-- FIFOs cannot be opened. Devices cannot be created.
+- Devices cannot be created.
 - No extended attributes, no ACLs, no file capabilities.
 - `/proc/PID/fd/N` of an unlinked file reads as `/ (deleted inode N)`, not Linux's
   `/path (deleted)`; the name is gone when the last name goes. A file whose first name was
