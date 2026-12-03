@@ -11,6 +11,7 @@ static ui_window *W(backend *b) { return b->priv; }
 static void ui_surface(backend *b) {
   b->w = ui_width(W(b)); b->h = ui_height(W(b));
   unsigned *px = ui_pixels(W(b));
+  if (b->band) { gfx_init(&b->surf, NULL, 0, 0, 0); return; }
   if (!px || b->w <= 0 || b->h <= 0) { b->w = b->h = 0; gfx_init(&b->surf, NULL, 0, 0, 0); return; }
   gfx_init(&b->surf, px, b->w, b->h, b->w);
 }
@@ -49,12 +50,16 @@ static void ui_present_(backend *b, render_rect r) {
 static void ui_title(backend *b, const char *t) { ui_set_title(W(b), t); }
 static void ui_close_(backend *b) { ui_close(W(b)); free(b); }
 
+static void ui_emit(void *self, const unsigned *px, int stride, int x, int y, int w, int h) { ui_present_buf(W(self), px, stride, x, y, w, h); }
+
 backend *be_ui_open(const char *title, int w, int h, int fullscreen) {
+  ui_no_surface(1); /* the terminal can draw any row again from its cells: it keeps no picture of the window */
   ui_window *win = ui_open(title, "term", w, h, fullscreen ? UI_FULLSCREEN : UI_NORMAL);
   if (!win) return NULL;
   backend *b = calloc(1, sizeof *b);
   if (!b) { ui_close(win); return NULL; }
   b->priv = win;
+  b->band = 1; b->emit = ui_emit;
   b->focused = 1;
   b->fd = ui_fd_; b->next = ui_next; b->present = ui_present_; b->set_title = ui_title; b->close = ui_close_;
   /* the manager decides the size and sends UI_EV_RESIZE before the first draw */

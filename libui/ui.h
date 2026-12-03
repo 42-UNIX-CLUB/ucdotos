@@ -70,6 +70,14 @@ int ui_height(ui_window *win);
 /* Tell the manager a rectangle changed. Sends those pixels. */
 void ui_present(ui_window *win, int x, int y, int w, int h);
 
+/* A window without a pixel buffer, for a program that can draw any part of its window again
+ * and so needs no picture of the whole of it (the terminal: 4 bytes a pixel saved).
+ * ui_no_surface(1) before ui_open: the windows opened after it get none (ui_pixels is NULL).
+ * The program sends rectangles from a buffer of its own with ui_present_buf: px points at
+ * the rectangle's first pixel, stride is in pixels. After UI_EV_RESIZE it sends everything. */
+void ui_no_surface(int on);
+void ui_present_buf(ui_window *win, const unsigned int *px, int stride, int x, int y, int w, int h);
+
 /* Events. ui_fd() is the socket, for poll() together with other descriptors. */
 int ui_fd(ui_window *win);
 int ui_poll_event(ui_window *win, ui_event *ev);                 /* non-blocking: 1 if an event was returned */

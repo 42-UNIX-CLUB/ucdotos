@@ -25,6 +25,10 @@ typedef struct backend {
   void (*set_title)(struct backend *, const char *);
   void (*close)(struct backend *);
   void *priv;
+  /* band: no picture of the window is kept (surf is empty); text rows are drawn one at a
+   * time into a small buffer and sent with emit() (render_draw_band) */
+  int band;
+  void (*emit)(void *self, const unsigned *px, int stride, int x, int y, int w, int h);
 } backend;
 
 backend *be_fb_open(void);
