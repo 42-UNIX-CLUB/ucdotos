@@ -201,8 +201,11 @@ static long do_sleep(int clk, int flags, u32 ureq, u32 urem) {
     z->rem = flags & TIMER_ABSTIME ? 0 : urem;
     z->left = -1;
   }
-  if ((z->cpu_pid && procs[z->cpu_pid].state == P_FREE) || sleep_left(z) <= 0) { z->key = 0; return 0; }
-  return block_nr(z->cpu_pid == cur->pid ? -1 : sleep_left(z));
+  /* The time left is read once: a second read can fall past the deadline and come out
+   * negative, and a negative timeout makes the host wait for ever (a kfuzz stall, 2026-12-03). */
+  double remain = z->cpu_pid && procs[z->cpu_pid].state == P_FREE ? 0 : sleep_left(z);
+  if (remain <= 0) { z->key = 0; return 0; }
+  return block_nr(z->cpu_pid == cur->pid ? -1 : remain);
 }
 static long sys_clock_nanosleep(int clk, int flags, u32 ureq, u32 urem) {
   switch (clock_kind(clk)) {

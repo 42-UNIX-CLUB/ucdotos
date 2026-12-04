@@ -333,21 +333,34 @@ today's epoch); or the latter, resynced to `Date.now` now and then. Cost: Node a
   runs about 100 ms (with or without system calls); the sleep then starts over (1 s sleep
   cut at 40 ms returned 0 after 1,146 ms). Reported to the signals session with the
   suspected cause (a preemption on a delivery call spends `eintr_next` on the wrong call).
-- **kfuzz sometimes ends with no verdict, and this predates the branch.** Some runs
-  of seeds 5, 7 and 8 stop 10 to 13 s in: the supervisor's progress lines stop, then Node
-  exits (or hangs) because only parked workers are left. The sys-processes session saw the same
-  on an unchanged `main` kernel (4 of 16 runs). Cause, found here with a print in `proc_exit`
-  (private build): the supervisor, pid 1, dies of SIGHUP (exit code 257) during a worker's
-  system call. `hangup()` in `kernel/tty.c` sends SIGHUP to the whole session of a pty's
-  foreground group when another session closes its master; kfuzz leaves about 20% of its
-  workers in the supervisor's session and group, so a pty they open can carry the
-  supervisor's group. Counted in a private build, seeds 7, 8 and 5, ten rounds each: as it is, 12 of 30 runs
-  gave no verdict, 5 of them with pid 1 killed by SIGHUP; with a no-op SIGHUP handler in the
-  supervisor (handlers are reset at spawn, so workers are unchanged), 2 of 30, neither with
-  pid 1 killed. The other runs without a verdict have the supervisor alive but never resuming
-  from its `usleep` (also seen by sys-processes on `main`); that part is not explained. Fixes, for whoever owns them (not chosen here): the
-  supervisor catches SIGHUP (one line in kfuzz); every worker calls `setsid`; or hangup on
-  Linux's terms (only a session's controlling terminal hangs up that session; sys-files' area).
+- **kfuzz sometimes ended with no verdict: two causes, one older than this branch, one in it.**
+  Some runs of seeds 5, 7 and 8 stopped 10 to 13 s in: the supervisor's progress lines stop,
+  then Node exits (or hangs) because only parked processes are left.
+  1. *Older than the branch:* the supervisor, pid 1, dies of SIGHUP (exit code 257) during a
+     worker's system call. `hangup()` in `kernel/tty.c` sends SIGHUP to the whole session of
+     a pty's foreground group when another session closes its master, and kfuzz leaves about
+     20% of its workers in the supervisor's session and group. The sys-processes session saw
+     it on an unchanged `main` kernel (4 of 16 runs). In a private build of this branch, 30
+     runs: 12 without a verdict, 5 of them with pid 1 killed by SIGHUP; with a no-op SIGHUP
+     handler in the supervisor, 2 of 30, neither killed. The files branch's three-line fix
+     (the pty remembers the session that set its foreground group) removes it: in an
+     alternating run of 30 each, 7 against 6 stalls, with 4 against 0 SIGHUP deaths.
+  2. *In this branch, fixed (not committed yet):* `do_sleep` read the clock twice, once to
+     test whether the sleep was over and once for the timeout handed to the host. When the
+     deadline fell between the two reads, the second was negative, and the host takes a
+     negative timeout as "wait for ever": pid 1 stayed parked in `nanosleep` with its
+     deadline passed and no timer behind it (state dumped at the stall: last call 101, the
+     host's deadline stale, not among its sleepers, the kernel's timer never armed). Load
+     widens the gap between the reads: 0 stalls in 28 runs on an idle machine. Bisect under
+     load (six busy loops), every variant with the hangup fix, 20 runs each: this branch 2,
+     without the lazy re-arm 1, without the per-yield kernel timer 2, without the sleep
+     record (one clock read, as `main`) 0. The fix reads the time left once. Alternating, under the same load, 40 runs each:
+     this branch 3 stalls, with the fix 0. In all 3 stalls the dump shows the host received
+     a negative timeout from `nanosleep` (-0.000015 to -0.000107 ms). Pooled, the variants
+     that read the clock twice stalled 8 times in 100 runs and those that read it once 0 times
+     in 60 (Fisher's exact test, one-sided, p about 0.02).
+     No fast regression check: the race hits about once in 15,000 sleeps under load, and an
+     armed `alarm()` masks it (the alarm replaces the bad timeout).
 - Once in about 55 runs, before the sleep-time fixes, "an interrupted absolute sleep" failed
   and did not come back in 40 more runs; it prints its values if it happens again.
 - An hour that happens twice where both readings are standard time (Africa/Casablanca,
