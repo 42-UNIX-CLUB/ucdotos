@@ -1,0 +1,138 @@
+# 5.2 option a against b: variant build, trbench2 and sysbench interleaved (ab.sh)
+# Raw output, copied unchanged from the session's record of each run (2026-12-01, UTC times).
+# Paths shortened: $TREE is the threads worktree, $MAIN the main checkout, $S a scratch folder (now gone).
+# Heredocs that wrote or edited a file are cut (marked [heredoc cut]). Prototype sources as committed are in
+# tools/thread-proto/, the rebuilt scratch scripts in tools/thread-proto/variants/; threads.md section 12
+# says which files changed between runs.
+
+=== run at 2026-12-01T01:50:46.676Z
+$ cd $TREE && S=$S && cp kernel/syscall.c $S/syscall.c.orig && cp kernel/proc.c $S/proc.c.orig && cp boot/host.mjs $S/host.mjs.orig && python3 - <<'EOF'
+  [heredoc cut]
+grep -n "NPROC" kernel/kernel.h | head -2; cp $S/syscall-b.c kernel/syscall.c && nice make B=build-thr-b PROGS="sysbench init sh" -j4 2>&1 | grep -iE "error|warning" | head; cp $S/syscall.c.orig kernel/syscall.c; git diff --stat; ls -la build-thr-b/kernel.wasm build-threads/kernel.wasm
+--- output
+trampoline instantiations patched: 3
+8:#define NPROC 64 /* wait queues are a 64-bit mask of pids, so keep <= 64 */
+138:extern struct fscred fscred[NPROC];
+ docs/STATUS.md | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+146 KB Tue Dec  1 01:50:49 2026 build-thr-b/kernel.wasm
+146 KB Tue Dec  1 00:56:27 2026 build-threads/kernel.wasm
+
+=== run at 2026-12-01T01:50:58.803Z
+$ cd $TREE && node -e 'const m=new WebAssembly.Module(require("fs").readFileSync("build-thr-b/kernel.wasm"));console.log("set_task exported:",WebAssembly.Module.exports(m).some(e=>e.name==="set_task"))'; S=$S; cat > $S/ab.sh <<EOF
+  [heredoc cut]
+chmod +x $S/ab.sh; echo ok
+--- output
+set_task exported: true
+ok
+
+=== run at 2026-12-01T01:51:04.629Z
+$ cat /proc/loadavg; $S/ab.sh 8 | tee $S/ab.txt; cd $TREE && git diff --stat boot/
+--- output
+2.16 1.79 2.07 5/1872 479026
+base 2.16 8.13 100
+a 2.15 11.7 148
+b 2.22 12.6 164
+base 2.20 10.7 141
+a 2.18 10.3 151
+b 2.33 10.6 226
+base 2.30 11.4 162
+a 2.33 13.7 278
+b 2.31 11.3 223
+base 2.28 10.0 128
+a 2.58 13.0 170
+b 2.61 13.9 185
+base 2.89 12.6 213
+a 2.98 14.6 274
+b 3.46 13.9 264
+base 3.58 12.6 164
+a 3.62 13.0 171
+b 4.08 12.5 187
+base 4.15 13.3 270
+a 4.38 14.0 271
+b 4.67 14.5 244
+base 4.78 14.2 255
+a 4.87 14.0 283
+b 5.04 13.9 276
+
+=== run at 2026-12-01T01:57:27.025Z
+$ cd $TREE/tools/thread-proto && S=$S; { for i in 1 2 3; do echo "trbench2 run $i, load $(cut -d' ' -f1 /proc/loadavg)"; node trbench2.mjs 10000000 12; done; echo "sysbench interleaved:"; $S/ab.sh 6; echo "end load $(cat /proc/loadavg)"; } 2>&1 | tee $S/item1.txt; cd ../.. && git diff --stat boot/ kernel/
+--- output
+trbench2 run 1, load 4.43
+base ns per call: best 9.11 median 10.80 cold 11.65
+a    ns per call: best 8.80 median 10.42 cold 10.75
+b    ns per call: best 8.57 median 10.25 cold 11.41
+a+b  ns per call: best 9.24 median 11.58 cold 11.34
+trbench2 run 2, load 4.52
+base ns per call: best 9.72 median 10.94 cold 11.08
+a    ns per call: best 9.58 median 10.40 cold 10.27
+b    ns per call: best 9.17 median 9.85 cold 13.26
+a+b  ns per call: best 9.42 median 10.79 cold 11.24
+trbench2 run 3, load 4.32
+base ns per call: best 9.52 median 10.43 cold 12.39
+a    ns per call: best 9.50 median 10.61 cold 9.97
+b    ns per call: best 8.82 median 10.83 cold 9.06
+a+b  ns per call: best 9.48 median 10.98 cold 9.86
+sysbench interleaved:
+base 4.46 13.6 405
+a 4.34 12.5 259
+b 4.15 12.9 165
+base 4.14 12.8 186
+a 4.69 14.0 241
+b 4.63 13.9 169
+base 5.50 8.12 144
+a 5.62 11.5 152
+b 5.41 12.2 149
+base 5.30 12.7 172
+a 5.20 11.7 266
+b 5.10 12.1 172
+base 4.85 10.3 162
+a 4.66 10.0 131
+b 4.37 12.0 154
+base 5.62 14.9 308
+a 6.53 15.3 1918
+b 7.21 15.1 310
+end load 7.19 5.02 3.52 5/1818 510039
+
+=== run at 2026-12-01T02:11:22.811Z
+$ cat $TASKS/btnm462ll.output; cat /proc/loadavg; cd $TREE/tools/thread-proto && S=$S; { for i in 1 2 3; do echo "trbench2 run $i, load $(cut -d' ' -f1 /proc/loadavg)"; node trbench2.mjs 10000000 12; done; echo "sysbench interleaved:"; $S/ab.sh 6; echo "end load $(cat /proc/loadavg)"; } 2>&1 | tee $S/item1-low.txt; cd ../.. && git diff --stat boot/ kernel/
+--- output
+load low: 1.88 3.24 3.34 2/1737 540107
+
+[exited with code 0]
+2.49 3.33 3.37 4/1757 540880
+trbench2 run 1, load 2.49
+base ns per call: best 6.69 median 7.32 cold 7.53
+a    ns per call: best 6.47 median 7.02 cold 7.26
+b    ns per call: best 6.27 median 6.53 cold 7.15
+a+b  ns per call: best 6.56 median 6.80 cold 7.46
+trbench2 run 2, load 2.49
+base ns per call: best 6.93 median 6.99 cold 7.43
+a    ns per call: best 6.75 median 6.90 cold 6.83
+b    ns per call: best 6.47 median 6.59 cold 6.54
+a+b  ns per call: best 6.78 median 6.99 cold 6.89
+trbench2 run 3, load 2.45
+base ns per call: best 10.51 median 22.84 cold 9.81
+a    ns per call: best 9.78 median 26.62 cold 12.38
+b    ns per call: best 10.12 median 24.29 cold 11.72
+a+b  ns per call: best 10.51 median 24.49 cold 13.07
+sysbench interleaved:
+base 4.21 11.8 277
+a 4.12 11.3 230
+b 3.87 11.3 125
+base 3.72 10.7 142
+a 3.58 16.7 138
+b 4.09 20.7 2376
+base 4.65 11.0 175
+a 4.43 11.0 141
+b 4.05 9.27 131
+base 4.21 10.3 155
+a 4.83 12.1 205
+b 4.53 9.77 126
+base 4.32 8.97 128
+a 4.14 11.7 214
+b 3.89 11.3 202
+base 3.81 11.0 142
+a 3.67 11.3 140
+b 3.53 12.5 155
+end load 3.57 3.65 3.49 3/1771 549556

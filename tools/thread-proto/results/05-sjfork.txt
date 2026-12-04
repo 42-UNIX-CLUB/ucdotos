@@ -1,0 +1,39 @@
+# setjmp, atomics and wasmfork (threads.md 2 finding 3, section 6)
+# Raw output, copied unchanged from the session's record of each run (2026-12-01, UTC times).
+# Paths shortened: $TREE is the threads worktree, $MAIN the main checkout, $S a scratch folder (now gone).
+# Heredocs that wrote or edited a file are cut (marked [heredoc cut]). Prototype sources as committed are in
+# tools/thread-proto/, the rebuilt scratch scripts in tools/thread-proto/variants/; threads.md section 12
+# says which files changed between runs.
+
+=== run at 2026-12-01T00:57:15.793Z
+$ cd $TREE && B=build-threads && bash -c "
+CF='--target=wasm32-unknown-unknown -O2 -ffreestanding -nostdlib -fvisibility=hidden -Ilibc/include'
+LF='-Wl,--entry=_start -Wl,-z,stack-size=1048576 -Wl,--stack-first -Wl,--fatal-warnings -Wl,--export=__stack_pointer'
+P=tools/thread-proto
+for v in sj sjat; do
+  X=''; [ \$v = sjat ] && X='-matomics -mbulk-memory'
+  clang \$CF \$X -mexception-handling -mllvm -wasm-enable-sjlj -mllvm -wasm-use-legacy-eh=false \$LF -o $B/bin/\$v $B/obj/crt0_2.o \$P/sjfork.c $B/sjrt.o $B/sjtag.o $B/libc.a 2>&1 | head -3
+  echo \"== wasmfork on \$v\"; $B/wasmfork $B/bin/\$v $B/bin/\$v 2>&1 | head -3; echo rc=\${PIPESTATUS[0]}
+done"
+--- output
+== wasmfork on sj
+wasmfork: in __original_main: unsupported value type 0x69
+rc=1
+== wasmfork on sjat
+wasmfork: in __original_main: unsupported value type 0x69
+rc=1
+
+=== run at 2026-12-01T00:57:28.356Z
+$ cd $TREE && B=build-threads && bash -c "
+CF='--target=wasm32-unknown-unknown -O2 -ffreestanding -nostdlib -fvisibility=hidden -Ilibc/include'
+LF='-Wl,--entry=_start -Wl,-z,stack-size=1048576 -Wl,--stack-first -Wl,--fatal-warnings -Wl,--export=__stack_pointer'
+P=tools/thread-proto
+clang \$CF -mexception-handling -mllvm -wasm-enable-sjlj -mllvm -wasm-use-legacy-eh=true \$LF -o $B/bin/sjleg $B/obj/crt0_2.o \$P/sjfork.c $B/sjrt.o $B/sjtag.o $B/libc.a 2>&1|head -3
+echo '== legacy EH'; $B/wasmfork $B/bin/sjleg $B/bin/sjleg 2>&1|head -3
+clang \$CF -matomics -mbulk-memory \$LF -o $B/bin/forkat $B/obj/crt0_2.o bin/forktest/forktest.c $B/libuconf.a $B/libc.a 2>&1|head -3 || clang \$CF -matomics -mbulk-memory \$LF -o $B/bin/forkat $B/obj/crt0_3.o bin/forktest/forktest.c $B/libuconf.a $B/libc.a 2>&1|head
+echo '== forktest built with -matomics'; $B/wasmfork $B/bin/forkat $B/bin/forkat 2>&1|head -3; echo rc=\$?"
+--- output
+== legacy EH
+wasmfork: in __original_main: legacy exception instructions are not supported
+== forktest built with -matomics
+rc=0

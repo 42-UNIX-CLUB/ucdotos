@@ -1,0 +1,52 @@
+# Chromium and Firefox figures of section 4 (G, W, setjmp); the Firefox env hang
+# Raw output, copied unchanged from the session's record of each run (2026-12-01, UTC times).
+# Paths shortened: $TREE is the threads worktree, $MAIN the main checkout, $S a scratch folder (now gone).
+# Heredocs that wrote or edited a file are cut (marked [heredoc cut]). Prototype sources as committed are in
+# tools/thread-proto/, the rebuilt scratch scripts in tools/thread-proto/variants/; threads.md section 12
+# says which files changed between runs.
+
+=== run at 2026-12-01T01:37:31.906Z
+$ cd $TREE/tools/thread-proto && S=$S/rerun-browser.txt; { for b in "" --firefox; do echo "=== browser ${b:-chromium} load $(cat /proc/loadavg)"; node serve.mjs gt "" $b; node serve.mjs wt "n=20" $b; node serve.mjs sj "" $b; done; echo "=== firefox env"; node serve.mjs env "" --firefox; echo "load $(cat /proc/loadavg)"; } > $S 2>&1; cat $S | cut -c1-900
+--- output
+=== browser chromium load 2.21 2.80 2.63 3/1671 449895
+ua Chrome/153.0.0.0 crossOriginIsolated=true SAB=function JSPI=function
+test: 1003 99 | 2000 7
+create: 1 0.009374750000005589 | 1 0.007726500000013039 | 1 0.006871000000042841 | 1 0.006692749999975786 | 1 0.007050499999988824 | 1 0.006675750000029802 | 1 0.006572500000009313 | 1 0.006768999999994412
+pingpong: 2 0.0009091000000014902 | 2 0.0008639499999955297 | 2 0.000864550000000745 | 2 0.0008658999999985098 | 2 0.0008735500000044703 | 2 0.0008762999999988824 | 2 0.0008775999999977648 | 2 0.0008793499999959021
+lock: 40 0.0000022541250000009315 | 41 0.000012389624999999069 | 40 0.0000010705000000074507 | 41 0.000013861625000019558 | 40 0.0000010862499999813735 | 41 0.000013815249999985099 | 40 9.938750000204892e-7 | 41 0.000013730499999993481 | 40 9.788750000065192e-7 | 41 0.000013755125000001863 | 40 0.0000010138750000158324 | 41 0.000013696625000005587
+mem: PSS delta 12.3 MiB for 2000 parked green threads = 6.3 KiB each
+ua Chrome/153.0.0.0 crossOriginIsolated=true SAB=function JSPI=function
+Worker start to ready, ms (instantiate part): 15.69(0.70) 6.88(0.55) 10.00(0.09) 7.03(0.54) 11.70(0.67) 9.88(0.66) 7.48(0.51) 7.46(0.60) 7.68(0.65) 6.95(0.67) 8.44(0.54) 6.85(0.65) ; JSPI inside Worker: true
+tls: 3 3 11 (expect 3 3 11)
+idle Worker message round trip us (batches of 1000): cold 33.14 best 24.90 all 33.14 29.88 32.21 27.55 28.78 28.19 27.91 24.90
+pingpong round trip us: 4.487 4.249 4.839 5.195 4.627 3.962
+main thread (waitAsync) to Worker round trip us: 5.34 5.08 5.85 5.52 5.28 5.01
+contended lock+inc+unlock ns per op per thread: 176.1/175.3 98.6/99.3 97.7/96.7 91.2/93.0 91.5/92.7 94.9/96.8
+uncontended lock+inc+unlock ns: 12.13 14.37 13.65 13.65
+mem: PSS delta 46.2 MiB for 20 parked Worker threads = 2.31 MiB each
+ua Chrome/153.0.0.0 crossOriginIsolated=true SAB=function JSPI=function
+sjlj (ns): 1=42.00 2=6.00 3=1.00 4=7.00 loop=1.37 setjmp=7.43 longjmp0=856.06 longjmp20=1531.43 loop=1.38 setjmp=1.15 longjmp0=760.14 longjmp20=1559.12 loop=1.32 setjmp=1.08 longjmp0=790.50 longjmp20=1541.78 loop=1.33 setjmp=1.08 longjmp0=770.35 longjmp20=1554.92 loop=1.32 setjmp=1.08 longjmp0=758.04 longjmp20=1567.83
+=== browser --firefox load 2.51 2.83 2.64 2/1644 451443
+ua Firefox/157.0 crossOriginIsolated=true SAB=function JSPI=function
+test: 1003 99 | 2000 7
+create: 1 0.39879800000000004 | 1 0.332504 | 1 0.369295 | 1 0.36764300000000005 | 1 0.39157600000000004 | 1 0.34411800000000003 | 1 0.3301380000000001 | 1 0.339707
+pingpong: 2 0.010947599999999948 | 2 0.0055654000000000085 | 2 0.005363199999999997 | 2 0.005605199999999968 | 2 0.005404400000000024 | 2 0.005825 | 2 0.005436200000000026 | 2 0.00571820000000007
+lock: 40 0.0000017714999999998326 | 41 0.00001329950000000008 | 40 0.0000013235000000000581 | 41 0.000012665999999999985 | 40 0.0000012909999999999854 | 41 0.000012404500000000008 | 40 0.0000013345000000001164 | 41 0.000013294000000000051 | 40 0.0000014600000000000364 | 41 0.00001336100000000024 | 40 0.0000013455000000001746 | 41 0.000013109000000000015
+mem: PSS delta 59.9 MiB for 2000 parked green threads = 30.7 KiB each
+ua Firefox/157.0 crossOriginIsolated=true SAB=function JSPI=function
+Worker start to ready, ms (instantiate part): 108.04(0.16) 13.34(0.06) 18.08(0.06) 12.32(0.06) 12.40(0.06) 10.02(0.06) 28.00(0.06) 23.04(0.08) 12.78(0.12) 10.60(0.04) 8.78(0.04) 14.54(0.08) ; JSPI inside Worker: true
+tls: 3 3 11 (expect 3 3 11)
+idle Worker message round trip us (batches of 1000): cold 30.02 best 20.76 all 30.02 33.38 25.92 22.78 20.76 22.62 28.34 26.64
+pingpong round trip us: 7.017 7.647 6.820 6.223 6.175 5.869
+main thread (waitAsync) to Worker round trip us: 5.88 6.38 6.65 6.59 6.29 6.18
+contended lock+inc+unlock ns per op per thread: 85.0/82.7 77.0/79.6 82.3/81.3 88.8/88.9 85.7/83.2 75.3/77.0
+uncontended lock+inc+unlock ns: 14.53 14.51 13.84 13.07
+mem: PSS delta 21.3 MiB for 20 parked Worker threads = 1.07 MiB each
+ua Firefox/157.0 crossOriginIsolated=true SAB=function JSPI=function
+sjlj (ns): 1=42.00 2=6.00 3=1.00 4=7.00 loop=1.35 setjmp=9.47 longjmp0=2594.92 longjmp20=3482.53 loop=1.36 setjmp=2.73 longjmp0=191.08 longjmp20=3526.93 loop=1.38 setjmp=2.65 longjmp0=179.54 longjmp20=3452.13 loop=1.33 setjmp=2.51 longjmp0=173.56 longjmp20=3192.67 loop=1.33 setjmp=2.41 longjmp0=203.52 longjmp20=3222.53
+=== firefox env
+ua Firefox/157.0 crossOriginIsolated=true SAB=function JSPI=function
+timeout; chromium stderr tail:
+*** You are running in headless mode.
+
+load 1.22 1.96 2.32 3/1658 464871

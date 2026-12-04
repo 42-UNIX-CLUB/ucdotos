@@ -1,0 +1,35 @@
+# Park words against naive Q2 (threads.md 5.5)
+# Raw output, copied unchanged from the session's record of each run (2026-12-01, UTC times).
+# Paths shortened: $TREE is the threads worktree, $MAIN the main checkout, $S a scratch folder (now gone).
+# Heredocs that wrote or edited a file are cut (marked [heredoc cut]). Prototype sources as committed are in
+# tools/thread-proto/, the rebuilt scratch scripts in tools/thread-proto/variants/; threads.md section 12
+# says which files changed between runs.
+
+=== run at 2026-12-01T02:07:01.219Z
+$ cd $TREE/tools/thread-proto && cat > pw.mjs <<'EOF'
+  [heredoc cut]
+cat /proc/loadavg; node pw.mjs 20000 0; node pw.mjs 5000 2000; node pw.mjs 5000 20000
+--- output
+2.66 4.39 3.61 4/1845 526453
+park words: delay 0, 20000 signals, lost 0, slowest ack 3.17 ms, 4.1 us per signal, 9454 spurious wake-ups from thread B
+naive Q2: delay 0, 20000 signals, lost 0, slowest ack 0.65 ms, 5.2 us per signal, 146 spurious wake-ups from thread B
+park words: delay 2000, 5000 signals, lost 0, slowest ack 0.28 ms, 8.0 us per signal, 392 spurious wake-ups from thread B
+naive Q2: delay 2000, 5000 signals, lost 0, slowest ack 3.26 ms, 7.9 us per signal, 79 spurious wake-ups from thread B
+park words: delay 20000, 5000 signals, lost 0, slowest ack 3.22 ms, 96.5 us per signal, 48 spurious wake-ups from thread B
+naive Q2: delay 20000, 5000 signals, lost 0, slowest ack 1.66 ms, 35.2 us per signal, 21 spurious wake-ups from thread B
+
+=== run at 2026-12-01T02:07:12.268Z
+$ cd $TREE/tools/thread-proto && python3 - <<'EOF'
+  [heredoc cut]
+cat /proc/loadavg; node pw.mjs 2000 0 nob; node pw.mjs 2000 2000 nob; node pw.mjs 2000 20000 nob; node pw.mjs 20000 2000; cat /proc/loadavg
+--- output
+2.92 4.37 3.62 4/1872 526946
+park words: delay 0, 2000 signals, lost 0, slowest ack 3.21 ms, 6.8 us per signal, 0 spurious wake-ups from thread B (no thread B)
+naive Q2: delay 0, 2000 signals, lost 0, slowest ack 0.05 ms, 4.8 us per signal, 0 spurious wake-ups from thread B (no thread B)
+park words: delay 2000, 2000 signals, lost 0, slowest ack 0.69 ms, 5.6 us per signal, 0 spurious wake-ups from thread B (no thread B)
+naive Q2: delay 2000, 2000 signals, lost 361, slowest ack 105.55 ms, 18500.3 us per signal, 25 spurious wake-ups from thread B (no thread B)
+park words: delay 20000, 2000 signals, lost 0, slowest ack 0.18 ms, 30.9 us per signal, 0 spurious wake-ups from thread B (no thread B)
+naive Q2: delay 20000, 2000 signals, lost 117, slowest ack 105.31 ms, 6038.0 us per signal, 4 spurious wake-ups from thread B (no thread B)
+park words: delay 2000, 20000 signals, lost 0, slowest ack 0.80 ms, 10.9 us per signal, 656 spurious wake-ups from thread B
+naive Q2: delay 2000, 20000 signals, lost 0, slowest ack 0.80 ms, 6.7 us per signal, 99 spurious wake-ups from thread B
+3.39 4.25 3.62 2/1748 528474

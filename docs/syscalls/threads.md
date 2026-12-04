@@ -25,7 +25,7 @@ current browser floor (JSPI: Chrome 137, Firefox 153, Safari 27; Safari untested
 | **Futex waiters** (5.5; W, H, A) | **Q1** kernel queues only | 13.3 to 14.8 us per hand-off between Workers (F 14.9 to 16.2), 2.6 to 3.4 us spinning (load 3.4) | no lost wake by construction |
 | | **Q2** user-space waits with park words | 3.8 to 7.7 us per hand-off (without the bucket lock); 0 lost in the stress runs, naive Q2 lost 117 to 361 of 2,000 | a futex table in user memory |
 | | **Q3** both | not measured | a way to reach both kinds of waiter; lost-wake risk |
-| **Which task made a call** (5.2; G) | **a** mutable tid global in the trampoline; **b** "running task" set by the host | no cost above about 0.5 ns for either (load 2.5, alternating test); real `sysbench` too noisy to add anything | |
+| **Which task made a call** (5.2; G) | **a** mutable tid global in the trampoline; **b** "running task" set by the host | no cost above about 0.5 ns for either in an alternating test (load 2.5); in the real kernel's `sysbench` today's code had the lowest median in every set, by 0.25 to 1.2 ns, within the noise (12.9) | |
 | **Thread-local storage** (5.10) | **T1** shared-memory link; **T2** unshared link plus a post-link step; **T3** no `_Thread_local` in programs | T1: atomic locks 12 to 16 ns; T2: two links per program; T3: wrong for recompiled software | T2: a build tool |
 | **setjmp/longjmp** (6) | **E** wasm exceptions; **T** own stack transform; **N** none | E: setjmp about 1 ns, longjmp 0.76 us (F 0.19 us) | E: `wasmfork` must learn `exnref` |
 | **Headers** (4.7) | add COOP and COEP (`require-corp` or `credentialless`), or not | no change for CORS-mode fetches | needed by W, H, S and A's Worker mode |
@@ -34,7 +34,8 @@ current browser floor (JSPI: Chrome 137, Firefox 153, Safari 27; Safari untested
 
 Contents: 0 the choices on one page, 1 status of every call, 2 what was built, 3 the thread models, 4 measurements,
 5 the interface other areas can rely on, 6 setjmp and longjmp, 7 the distribution goal,
-8 open decisions, 9 how to reproduce, 10 not verified, 11 sources.
+8 open decisions, 9 how to reproduce, 10 not verified, 11 sources, 12 method and raw results
+of every experiment, 13 WASM-first review.
 
 ## 1. Status of every call
 
@@ -169,7 +170,8 @@ memory per process, so a process with threads is still one memory).
 - The first thread keeps the 20 ns system call path; extra threads run in Workers on the
   same shared memory. The page's thread may not `Atomics.wait`, so when the first thread
   waits on a futex it goes through the kernel and JSPI, and the host waits with
-  `Atomics.waitAsync`. Measured: 5.8 to 9.6 us per round trip (Chromium and Firefox) for a
+  `Atomics.waitAsync`. Measured: 5.0 to 5.9 us per round trip in Chromium and 5.9 to 6.7 us in
+  Firefox (4.2; an earlier version of this file gave a first-round 5.8 to 9.6) for a
   **JavaScript** loop on the page thread doing `Atomics.store`, `notify` and `waitAsync`
   against a Worker (`proto-page.mjs`). That is a lower bound for the real path: it leaves out
   the JSPI suspend and resume of the waiting program and its two kernel entries (the futex
@@ -210,7 +212,7 @@ completeness: it is the largest change and was not measured.
 
 ## 4. Measurements
 
-Machine: Intel i5-8250U, 8 threads, shared with seven other agent sessions. The figures
+Machine: Intel Core i7-8665U, 8 threads (12.0), shared with seven other agent sessions. The figures
 below were re-taken on 2026-12-01 after a review, at load average 1.8 to 2.5 (Node 1.8 to
 2.2, browsers 2.2 to 2.5); the first round, at load 1.5 to 7.1, gave inflated Node Worker
 figures and is not used. Node 26.10, headless Chromium 153, headless Firefox 157.
@@ -411,14 +413,19 @@ Measured three ways (load 2.45 to 7.2; the real-kernel `sysbench` runs stayed no
   all three places the trampoline is made; variant (b): `kernel/syscall.c` with
   `running_task[]` and a `set_task` export, built as `build-thr-b`; both applied only for the
   runs and then restored). `sysbench` `getppid`, best batch per run, interleaved, 14 rounds
-  at load 2.2 to 7.2: today 8.13 to 14.9 ns (median of runs about 12.7), (a) 10.0 to 15.3
-  (about 12.8), (b) 10.6 to 15.1 (about 12.7). The spread between runs of the same
-  configuration (6 to 7 ns) hides any difference between configurations.
+  at load 2.15 to 7.21: today 8.12 to 14.9 ns (median 12.6), (a) 10.0 to 15.3 (median
+  13.0), (b) 10.6 to 15.1 (median 12.75); 6 more rounds at load 3.53 to 4.83 and a check
+  of 3 rounds on 2026-12-04 in 12.9. The spread between runs of the same configuration
+  (6 to 7 ns) is larger than the differences, but today's code has the lowest median in
+  all three sets, by 0.25 to 1.2 ns.
 - An earlier test (`trbench.mjs`, each configuration in its own block of batches, load 3.2
   to 3.6) gave 6.6 ns for today and 8.5 ns for (a). It did not reproduce in the alternating
   test above, so it is not used.
 
-What can be said today: neither option adds a cost that shows above about 0.5 ns (load 2.5) or 1 ns (load 4.5).
+What can be said today: in the alternating test neither option adds a cost that shows above
+about 0.5 ns (load 2.5) or 1 ns (load 4.5). In the real kernel a cost of up to about 1 ns per
+call is not ruled out (the medians above); a run at low load with many more rounds would
+settle it. Method and raw data: 12.8 and 12.9.
 The cost of the resume path for (b), one extra kernel export call per resume, was not timed
 on its own; the resume path costs microseconds (4.2), so it is not on the cheap path.
 
@@ -742,7 +749,7 @@ Most programs never create a thread. What each choice adds to them:
 | Piece | Cost to a one-thread program | Measured |
 |---|---|---|
 | Task split in the kernel (5.1) | one more indirection (task to process) where `syscall_pid` finds the process | no (not built) |
-| 5.2 a: mutable tid global in the trampoline | every system call reads a mutable imported global instead of a constant | no cost above about 0.5 ns in the alternating test (load 2.5); real `sysbench` runs too noisy to separate |
+| 5.2 a: mutable tid global in the trampoline | every system call reads a mutable imported global instead of a constant | no cost above about 0.5 ns in the alternating test (load 2.5); in real `sysbench` runs today's code had the lowest median in every set, by 0.25 to 1.2 ns, within the noise (12.9) |
 | 5.2 b: "running task" set by the host | nothing in the trampoline; one load in the kernel per call | the same (same runs) |
 | Per-task park record in the host (G) | a map lookup in `block()`, which runs only when a call blocks or the slice ends, not on the cheap path | no |
 | TLS flags (`-matomics -mbulk-memory`) on the libc | `errno` and other thread-locals become `global.get __tls_base` plus an offset instead of a constant address; code without thread-locals is unchanged; no atomic instruction appears unless asked for | instruction sequence checked (2.); speed not measured |
@@ -840,7 +847,18 @@ node serve.mjs env "" --nocoi            # headers off
 # Firefox: add --firefox, and skippark=1 as the query: memory.atomic.wait on the page thread blocks there (4.7)
 ```
 
-The browser runs need ports 8701 to 8703 free.
+The browser runs need ports 8701 to 8703 free. Section 12 gives, for every figure, the exact
+command, runs, load and computation, and `tools/thread-proto/results/` the raw output. The
+real-kernel variants of 5.2 (`tools/thread-proto/variants/`):
+
+```sh
+git show b46a945:kernel/syscall.c > $S/syscall.c.orig; git show b46a945:boot/host.mjs > $S/host.mjs.orig
+python3 tools/thread-proto/variants/mkvariants.py $S/syscall.c.orig $S/host.mjs.orig $S
+# in a private copy of the tree at b46a945 (it overwrites kernel/syscall.c and, while it runs, boot/host.mjs):
+make B=build-threads PROGS="sysbench init sh"
+cp $S/syscall-b.c kernel/syscall.c; make B=build-thr-b PROGS="sysbench init sh"; cp $S/syscall.c.orig kernel/syscall.c
+S=$S TREE=$PWD tools/thread-proto/variants/ab.sh 8
+```
 
 ## 10. Not verified
 
@@ -854,6 +872,9 @@ The browser runs need ports 8701 to 8703 free.
   WORKER-PROCESSES.md (2026-11-26, a loaded machine).
 - `wasmfork` with atomic instructions or `exnref` passed through: not written.
 - Real hosting with the headers, the WebSocket relay under COEP, a Worker pool.
+- The scratch scripts of 5.2 were lost and rebuilt from the session record (12.9); the
+  rebuild was checked by building variant b again (same code as the measured binary) and
+  running `ab.sh`. The browser runs were not repeated for this write-up.
 - Every number comes from a machine shared with seven other sessions (load 1.8 to 2.5 for
   section 4 except the H and Q1 rows, 3.4 to 6.7 for those, 2.5 to 7.2 for 5.2).
 
@@ -866,3 +887,409 @@ The browser runs need ports 8701 to 8703 free.
   (https://groups.google.com/a/mozilla.org/g/dev-platform/c/3RviH3g05wg). They disagree on
   the exact versions; all are below the page's JSPI floor.
 - Drepper, "Futexes Are Tricky" (the mutex in `wt.c`), from memory of the paper; not re-read.
+
+## 12. Method and raw results of every experiment
+
+Written on 2026-12-04 so that every number in this file can be rerun. The raw output of each
+run is in `tools/thread-proto/results/`, copied unchanged from the session's record of the
+run (the scratch files of 2026-12-01 are gone; the record kept every command and its output).
+In those files `$TREE` is this worktree, `$MAIN` the main checkout and `$S` the scratch
+folder; heredocs that only wrote a file are cut.
+
+### 12.0 Common to every experiment
+
+- **Base:** `main` at `b46a945`. Until the `gettid` change (12.12) the only edit in the tree
+  was `docs/STATUS.md`, so every build before it is `b46a945`'s code.
+- **Builds:** `make B=build-threads -j4` (run with `nice`), then
+  `sh tools/thread-proto/build.sh build-threads` for the prototypes (clang 23.1.1).
+- **Machine:** Intel Core i7-8665U (4 cores, 8 threads), 15 GiB, Linux 7.2.8-2-cachyos,
+  read from `/proc/cpuinfo` and `uname` on 2026-12-04 and assumed unchanged since 2026-12-01.
+  (Section 4 used to say i5-8250U: that was copied from WORKER-PROCESSES.md without checking;
+  PERFORMANCE.md and LINUX-BINARIES.md say the same, which this area did not change.) The
+  machine was shared with up to seven other agent sessions.
+- **Runtimes:** Node v26.10.0; Chromium 153.0.8010.52 (`--headless=new`); Firefox 157.0
+  (headless). The browser runs go through `serve.mjs`, which starts the browser with a fresh
+  profile and prints what the page reports.
+- **Load:** the first field of `/proc/loadavg`, read before (and often after) each run; it
+  is printed in the raw files.
+- **How a figure is computed**, unless a subsection says otherwise: every benchmark prints one
+  number per batch; the figure is the range of the batches after the first (the "warm"
+  batches), and the first batch is given in brackets as the cold one. Units: `gt` prints
+  milliseconds per operation (times 1,000 gives us, times 1,000,000 gives ns); the others
+  print the unit they name.
+- **Which versions of the prototypes ran:** the committed files are the ones that produced
+  the figures in sections 3 to 5, with three exceptions, all outside the measured code:
+  `proto-page.mjs` gained the `h` test, the unshared-wait check and `skippark` after the
+  `gt`, `wt` and `sj` reruns of 12.5; `pw.mjs` gained the `nob` argument between the two runs
+  of 12.11; `build.sh` gained lines for new prototypes as they were added. The first-round
+  runs (`results/02-first-round.txt`, load up to 7.1) used earlier versions and are not used
+  anywhere in this file.
+
+### 12.1 TLS lowering (section 2, findings 1 and 2; section 5.10)
+
+The `tls.c` and `tls2.c` lines of `build.sh`, then a `node -e` that instantiates each module
+and prints its exports, `addr()` and `__tls_base`, and `llvm-objdump -d` of `addr`.
+`tlsmut.mjs tls-atomics.wasm tls-mut.wasm`, then setting `__tls_base` to 200000 and calling
+`addr()` again. Not timed. Raw: `results/01-tls-lowering.txt`.
+
+### 12.2 Green threads under Node (4.1 to 4.4, Node column)
+
+```sh
+cd tools/thread-proto
+node gt.mjs test; node gt.mjs create 20000; node gt.mjs pingpong 100000
+node gt.mjs lock 40000000; node --expose-gc gt.mjs mem 10000
+```
+
+One run, load 1.77 at the start, 2.23 at the end (01:37 UTC).
+`create`: 8 batches of 20,000 create plus join, 16 KiB stacks (`gt.c` line 66).
+`pingpong`: 8 batches of 100,000 round trips. `lock`: 6 pairs of batches of 40,000,000,
+code 40 the plain lock and 41 the atomic one. `mem`: 10,000 threads parked with 4 KiB
+stacks, RSS (`process.memoryUsage().rss`) after `gc()` before and 500 ms after; the figure
+is the difference divided by the count. Raw: `results/07-rerun-node.txt`.
+
+### 12.3 Worker threads under Node (4.1 to 4.4, Node column)
+
+`node wt.mjs all; node --expose-gc wt.mjs mem 40`, same run as 12.2.
+Worker start: 12 starts, each to the Worker's "ready" message. Idle round trip: 8 batches of
+1,000 messages. Hand-off: 6 batches of 100,000 round trips (both threads print their own
+time, nearly equal; the first is used). Contended mutex: 6 batches of 2 x 1,000,000, and
+the counter checked after each batch. Uncontended: 4 batches of 10,000,000; **for this row
+the range covers all four batches** (no cold batch). Memory: 3 Workers started and ended to
+warm up, then 40 parked, RSS difference divided by 40.
+
+### 12.4 setjmp under Node (section 6)
+
+`node sjlj.mjs`, same run as 12.2. Four correctness checks, then 5 rounds of: a plain loop
+and a setjmp loop of 30,000,000 each, 1,000,000 longjmps at depth 0, 300,000 at depth 20.
+The first round is the cold one.
+
+### 12.5 Chromium and Firefox (4.1 to 4.4 and section 6, browser columns)
+
+```sh
+for b in "" --firefox; do
+  node serve.mjs gt "" $b; node serve.mjs wt "n=20" $b; node serve.mjs sj "" $b
+done
+```
+
+One run per browser, load 2.21 (Chromium) and 2.51 (Firefox) at the start, 01:37 UTC. The
+page runs the same benchmarks with the same counts (`proto-page.mjs` line 14: create 20,000,
+pingpong 100,000, lock 40,000,000). The `wt` test adds the page thread's `Atomics.waitAsync`
+loop against a Worker (6 batches of 100,000). Memory: `serve.mjs` sums the PSS of every
+process that descends from the browser it started, read from `/proc/PID/smaps_rollup`;
+green: 500 ms settle, 2,000 parked threads, read again after 1,000 ms; Workers: 2,500 ms
+settle, 20 parked Workers, read again after 1,500 ms. The same run then started the `env`
+test in Firefox, which hung until the runner's timeout (the page-thread wait of 4.7). Raw:
+`results/08-rerun-browser.txt`.
+
+### 12.6 Isolation headers and the page thread (4.7, 5.0)
+
+```sh
+node serve.mjs env; node serve.mjs env "" --nocoi; node serve.mjs env "" --coep=credentialless
+node serve.mjs env skippark=1 --firefox --nocoi; node serve.mjs env skippark=1 --firefox --coep=credentialless
+node serve.mjs env skippark=1; node serve.mjs env skippark=1 --firefox   # require-corp, with the unshared wait
+```
+
+One run per cell. Raw: `results/03-headers.txt`. The 17.5 ns of the shared-memory build
+alone on the page thread (4.3) is Chromium without isolation (first round, one batch); the
+15.0 and 15.7 ns are Firefox without isolation and with `credentialless`.
+
+### 12.7 The tree before `gettid` (4.6)
+
+`node tools/run.mjs --build=build-threads --init=/bin/sysbench`, three times, and ktest,
+libctest and forktest once, load 1.68 to 1.87. `sysbench` prints, per call, its best batch
+and its cold batch (columns 2 and 4 of its `getppid` line); its method is in PERFORMANCE.md.
+Raw: `results/04-baseline-tree.txt`.
+
+### 12.8 Section 5.2, in one process (`trbench2.mjs`)
+
+`node trbench2.mjs 10000000 12`: 12 rounds; in each round one batch of 10,000,000 calls for
+each of the four configurations in turn (today, a, b, a and b). It prints, per
+configuration, the best and the median of rounds 2 to 12 and round 1 as the cold one. The
+trampoline bytes are read from `boot/host.mjs` at run time; the stand-in kernel entry is
+`trk2.c`. Runs: three at load 4.32 to 4.52 (01:57 UTC), three at load 2.45 to 2.49
+(02:11 UTC); the third of those had medians of 22 to 27 ns, so the load rose during it, and
+it is left out. Raw: `results/09-task-identity.txt`. The earlier `trbench.mjs`
+(configurations in separate blocks, `results/06-trbench-blocks.txt`) is not used.
+
+### 12.9 Section 5.2, the real kernel and host (`variants/`)
+
+The two variants were made by a Python script in the scratch folder and run with `ab.sh`. Both
+were lost with the scratch folder and are rebuilt in `tools/thread-proto/variants/` from the
+session record: `mkvariants.py` has the same replacements, character for character, with the
+input and output paths as arguments; `ab.sh` is the same loop with `S` and `TREE` as
+variables instead of written-in paths, plus `|| exit 1` after its `cd`. The changes they
+make:
+
+```diff
+--- kernel/syscall.c (b46a945)          variant b
++unsigned char running_task[NPROC] = {
++#define R4(n) n, n + 1, n + 2, n + 3
++#define R16(n) R4(n), R4(n + 4), R4(n + 8), R4(n + 12)
++  R16(0), R16(16), R16(32), R16(48)
++};
++EXPORT(set_task) void set_task(int pid, int tid) { running_task[pid] = tid; }
+ EXPORT(syscall_pid) long syscall_pid(int pid, long nr, long a, long b, long c, long d, long e, long f) {
+-  struct proc *p = &procs[pid]; /* a local, so the cases below need not reload cur */
++  struct proc *p = &procs[running_task[pid]]; /* prototype (b): the host names the running task */
+--- boot/host.mjs (b46a945)             variant a
+-  0x01, 0x70, 0x03, 0x70, 0x69, 0x64, 0x03, 0x7f, 0x00,     // import p.pid: const i32 global
++  0x01, 0x70, 0x03, 0x70, 0x69, 0x64, 0x03, 0x7f, 0x01,     // (comment unchanged)
+   and in the three places a trampoline is made (lines 247, 280, 367):
+-  p: { pid }            (or { pid: cpid })
++  p: { pid: new WebAssembly.Global({ value: 'i32', mutable: true }, pid) }
+```
+
+Nothing calls `set_task` in these runs, so variant b measures only the extra load, and
+variant a only the mutable import (the value never changes). The steps, as run on
+2026-12-01 in this worktree (nobody else builds from it):
+
+```sh
+cp kernel/syscall.c $S/syscall.c.orig; cp boot/host.mjs $S/host.mjs.orig
+python3 tools/thread-proto/variants/mkvariants.py $S/syscall.c.orig $S/host.mjs.orig $S
+cp $S/syscall-b.c kernel/syscall.c
+nice make B=build-thr-b PROGS="sysbench init sh" -j4
+cp $S/syscall.c.orig kernel/syscall.c        # the tree is back at once
+S=$S TREE=$PWD tools/thread-proto/variants/ab.sh 8
+```
+
+`build-threads` (the full build of 12.0) is today's code. `ab.sh N` runs N rounds; each round
+runs `sysbench` once for today's code, once with `host-a.mjs` copied over `boot/host.mjs`
+(variant a), once on `build-thr-b` (variant b), and prints the variant, the load and the
+`getppid` best and cold batch. On exit it copies the original `host.mjs` back. Runs: 8 rounds
+at load 2.15 to 5.04 (01:51 UTC), 6 rounds at 4.14 to 7.21 (01:57), 6 rounds at 3.53 to 4.83
+(02:11). Best batch per round, recomputed from the raw file:
+
+| Rounds | Today: range, median | a: range, median | b: range, median |
+|---|---|---|---|
+| first 14 (load 2.15 to 7.21) | 8.12 to 14.9, 12.6 ns | 10.0 to 15.3, 13.0 ns | 10.6 to 15.1, 12.75 ns |
+| last 6 (load 3.53 to 4.83) | 8.97 to 11.8, 10.85 ns | 11.0 to 16.7, 11.5 ns | 9.27 to 20.7, 11.3 ns |
+| check of 2026-12-04, 3 rounds (load 2.42 to 3.06) | 8.15 to 10.1, 9.50 ns | 10.0 to 10.8, 10.7 ns | 9.23 to 11.5, 10.6 ns |
+
+**The rebuild was checked on 2026-12-04** (`results/13-ab-recheck.txt`): from a clean export
+of `b46a945` in a scratch folder, `mkvariants.py` patched 3 trampoline instantiations as the
+original did, and the variant b kernel built from its output differs from the measured
+`build-thr-b/kernel.wasm` in 5 bytes, all in the build time inside the kernel's version
+string; the disassembly of the two is the same. `ab.sh 3` then ran there and put
+`host.mjs` back.
+
+### 12.10 H and W with Q1 (3 H, 4.2, 5.5)
+
+`node serve.mjs h "" [--firefox]`. For each spin setting (0 and 200,000 iterations before a
+Worker sleeps, `h-worker.mjs` line 8): 6 batches of 20,000 round trips for H (the program on
+the page thread through the JavaScript stand-in kernel in `proto-page.mjs`, the Worker
+through a 64-byte shared control block), then 6 batches for W with Q1 (two Workers, every
+wait and wake through the same stand-in kernel). Runs: one per browser at load 4.12 (01:54
+UTC), two per browser at 6.35 to 6.69 (02:03), one per browser at 3.38 to 3.42 (02:13).
+Raw: `results/10-h-q1.txt`.
+
+### 12.11 Park words (5.5)
+
+`node pw.mjs SIGNALS DELAY [nob]`, Node, two runs: at load 2.66 (02:07 UTC) `20000 0`,
+`5000 2000`, `5000 20000`, all with thread B (the `nob` argument did not exist yet); at load
+2.92 to 3.39 `2000 0 nob`, `2000 2000 nob`, `2000 20000 nob`, `20000 2000`. Each call runs
+the park-word design and then the naive control. A signal not acknowledged within 100 ms
+counts as lost (the stand-in kernel then wakes the thread again so the run goes on). The
+two `5000` runs (0 lost in both designs) are not in the table of 5.5. Raw:
+`results/11-park-words.txt`.
+
+### 12.12 The tree after `gettid` (4.6)
+
+`make B=build-threads test` (load 2.25 to 3.14), then forktest and three `sysbench` runs
+(load 2.97 to 4.70). The disassembly check:
+
+```sh
+f() { llvm-objdump -d "$1" | awk '/<syscall_pid>:/{p=1;next} /^[0-9a-f]+ <.*>:$/{if(p)exit} p' \
+      | sed -E 's/^ *[0-9a-f]+: //' | sed -E 's/\t+/ /g'; }
+f build-posix-survey/kernel.wasm > main.txt    # make B=build-posix-survey, main at b46a945
+f build-threads/kernel.wasm > new.txt; diff main.txt new.txt   # 148 lines each, no output
+```
+
+Raw: `results/12-after-gettid.txt`.
+
+### 12.13 Figures this file quotes from elsewhere
+
+The Worker system call (12 to 20 us, 0.5 to 2.3 us with spinning) and the page-thread system
+call (about 20 ns) come from WORKER-PROCESSES.md section 4 (2026-11-26) and were not rerun
+here. The browser version floors come from the sources of section 11.
+
+### 12.14 Corrections made while writing this section
+
+- Section 4's machine line (above).
+- 5.2: the `sysbench` summary said "today 8.13 to 14.9 ns (median about 12.7), (a) about
+  12.8, (b) about 12.7"; recomputed from the raw rounds it is the first row of the table in
+  12.9. In all three sets of rounds today's code has the lowest median, by 0.25 to 1.2 ns. A
+  set of 3 to 14 noisy rounds does not separate that from noise, but it no longer supports
+  "no cost above about 1 ns" for the real kernel; 5.2 and 5.12 now say so.
+- Section 3 (H) quoted 5.8 to 9.6 us for the JavaScript loop on the page thread, a figure
+  from the first round; the rerun of 12.5 gives 5.0 to 5.9 us (Chromium) and 5.9 to 6.7 us
+  (Firefox), as section 4.2 already said.
+- The comment at the top of `h.c` names a file `h-page.mjs`; the stand-in kernel is in
+  `proto-page.mjs` (the `h` test). Not changed.
+
+## 13. WASM-first review
+
+Asked for by the owners on 2026-12-04: every part of this branch (the `gettid` change, the
+prototypes, the options of this study) checked for Linux mechanisms carried over without
+being adapted to WebAssembly. Facts only, no recommendation, nothing fixed. Line numbers are
+of this file unless a path is given.
+
+### 13.1 Parts that do not fit, or fit only partly
+
+**W1. `gettid` is a kernel entry.** `kernel/syscall.c` line 274, `libc/src/unistd.c` line 57,
+`abi/abi.h` line 51.
+- *Why it does not fit:* it copies Linux, where the thread id lives only in the kernel. Here
+  the identity is known when an instance or stack is made: the trampoline already carries the
+  pid as an imported global (`boot/host.mjs` lines 60 to 66), a W thread would have its own
+  instance, and a G thread its own host record. glibc itself keeps the tid in its thread block
+  rather than asking the kernel each time.
+- *Cost:* not measured on its own. A full system call: the trampoline, `syscall_pid`, a miss in
+  its hot switch, then the call into `syscall_slow`. `getppid`, which the hot switch answers, is
+  8.1 to 9.8 ns (4.6); a load from memory is about 1 ns.
+- *A wasm-first version:* the kernel writes the tid into the thread block once (at `clone`,
+  through CLONE_CHILD_SETTID or PARENT_SETTID, and for the first thread at start), and the
+  libc reads it from there. Or, in W, each thread's instance imports its tid as a constant
+  global. Either way, the kernel must write the new value in a forked child: a stale cache
+  after fork is why glibc dropped its pid cache.
+
+**W2. `clone` keeps Linux's ABI.** Section 5.9, lines 649 to 655.
+- *Why it does not fit:* a Linux child "returns" from `clone` on a new stack. Wasm cannot do
+  that: code cannot switch its own stack or return twice. Only the host can start a new stack,
+  at an export. The design writes `fn` and `arg` at the top of the new linear stack so that
+  the call looks like Linux's, and the host's `__thread_start` reads them back.
+- *Cost:* not measured. Extra steps on every thread start: write the words, call through the
+  host, read them back. Its only gain is the Linux call shape, which matters to binaries that
+  issue raw `clone` (`bin/lx`), not to our libc.
+- *A wasm-first version:* a call that takes the function by its table index plus an argument,
+  a stack and a TLS block, so the host starts the thread with `fn(arg)` directly.
+  WASI's threads proposal has this shape (`thread-spawn(start_arg)` and an exported
+  `wasi_thread_start(tid, start_arg)`; from memory of the proposal, not re-read). It needs a
+  private call number (500 and up), which needs an owner.
+
+**W3. Thread stacks in linear memory have no guard page.** In `tools/thread-proto/gt.c`,
+`spawn` (lines 28 to 33) allocates bare stacks of 16 KiB (line 66), 64 KiB (line 106) and
+4 KiB (line 118). `wt.mjs` line 6 uses 128 KiB slots holding a 64 KiB stack and the TLS
+block. Section 5.9's thread block (lines 656 to 659) does the same.
+- *Why it does not fit:* Linux puts a PROT_NONE guard page below each thread stack, so an
+  overflow ends in SIGSEGV. Wasm linear memory has no protection. A thread that overflows
+  writes silently into whatever lies below: in the prototypes, the next allocation or another
+  thread's block. The first thread is different: with `--stack-first` its stack is at the
+  bottom of memory, so an overflow goes below address 0. Our reading is that this traps (the
+  address wraps out of bounds), but that was not tested.
+- *Cost:* not measured. The failure is silent memory corruption, not a crash.
+- *A wasm-first version:* a check against a per-thread stack limit (a second global that the
+  host switches along with `__stack_pointer`), placed in function entries by the compiler or
+  by a pass after linking. Whether clang 23 offers this for wasm32 was not checked.
+
+**W4. Wasm memory never shrinks, and no default stack size is set.** Sections 5.8 and 5.9.
+- *Why it does not fit:* Linux unmaps a dead thread's stack, and its 8 MiB default stack is
+  virtual memory that costs nothing until touched. A wasm memory only grows. Freed stacks and
+  TLS blocks stay in its size, and wasm32 has 4 GiB in total. In W the shared memory also
+  declares its maximum when it is made, so the stacks of every thread must fit under it from
+  the start. For example, 64 threads with 8 MiB stacks take 512 MiB of that space.
+- *Cost:* measured per parked green thread with a 4 KiB stack: 6.3 KiB (Chromium), 30.7 KiB
+  (Firefox), 11.1 KiB (Node) (4.4). The cost of the high-water mark itself was not measured.
+- *A wasm-first version:* a default stack size chosen for wasm rather than copied from Linux,
+  and a libc cache that reuses the thread blocks of dead threads (glibc also keeps one).
+
+**W5. Q1 puts futex queues in the kernel, as Linux does, for threads that can wait without
+it.** Section 5.5 line 521 and section 3 H, lines 177 to 190.
+- *Why it does not fit:* Linux keeps futex waiters in the kernel because user code cannot
+  sleep by itself. In a Worker it can: `memory.atomic.wait32` and `notify` are the native
+  waiting primitive. Q1 still sends every contended wait and wake to the kernel on the page
+  thread.
+- *Cost:* measured round trip between two Workers: 13.3 to 14.8 us through the kernel (Q1),
+  against 3.96 to 5.20 us with `atomic.wait` directly (Chromium, 4.2), about three times as
+  much. In Firefox, 14.9 to 16.2 us against 5.87 to 7.65 us.
+- *A wasm-first version:* Q2 with park words, already in 5.5, prototyped, and lost no signal
+  in the stress runs. The reasons Q1 is kept: it has no lost-wake window by construction, and
+  it is the only option that serves a waiter on the page thread (H).
+
+**W6. The whole Linux futex operation set is kept, kernel-side.** Section 5.4, lines 472 to
+483.
+- *Why it does not fit:* REQUEUE and CMP_REQUEUE move waiters from one address to another.
+  `memory.atomic.notify` cannot move a waiter, so with waiters sleeping on the futex words
+  themselves (plain Q2) these two operations have no wasm counterpart. The PI operations
+  exist for priority inheritance, but nothing here has priorities: one kernel thread, and
+  browsers give no thread priorities.
+- *Cost:* none measured.
+- *A wasm-first version:* with park words the waiter lists live in the process's memory, and
+  a requeue is a list move done by the libc under the bucket lock. The kernel would handle
+  only the wakes it makes itself. PI is already open decision 9 (ownership only, or ENOSYS).
+
+**W7. Spinning before sleeping.** `tools/thread-proto/h-worker.mjs` line 8 spins up to
+200,000 iterations before `Atomics.wait`. Sections 0 and 4.2 report the spinning figures
+next to the others.
+- *Why it does not fit:* it is the polling side of Linux's adaptive mutexes. On a laptop in a
+  browser it keeps a core busy, and in H and A the page thread pays for it too.
+- *Cost:* measured on both sides. It is fast (1.63 to 1.93 us against 8.67 to 9.40 us per H
+  round trip, Chromium, load 3.4), but CPU time and power while spinning were not measured.
+- *A wasm-first version:* wait and notify with no spin, or a short bounded spin. The trade-off
+  is in the numbers already given.
+- *Not part of any design:* the test harnesses also poll. `pw.mjs` line 40 waits with a 5 ms
+  timeout to detect lost signals, and `wt.c` line 43 is a pure spin barrier in a benchmark.
+  The bounded-wait fallback of 5.5 (lines 583 to 586) is polling every 10 ms and says so.
+
+**W8. CPU time per task.** Section 5.1, line 368, lists "CPU time" in the task record, as
+Linux keeps it.
+- *Why it does not fit:* a browser gives no CPU clock for a Worker, only wall time
+  (`performance.now`). In G the kernel can time each task exactly, since one stack runs at a
+  time and every switch goes through the host. In W it can only see wall time between
+  entries. So `CLOCK_THREAD_CPUTIME_ID`, `getrusage(RUSAGE_THREAD)` and the per-thread fields
+  of `/proc` cannot follow Linux's meaning there.
+- *Cost:* none measured.
+- *A wasm-first version:* define the per-thread figure as what can be measured: exact in G,
+  wall time while not parked in W (an overestimate), and say so in the interface.
+
+**W9. The alternate signal stack per task.** Section 5.1, line 367.
+- *Why it does not fit:* Linux programs mostly use `sigaltstack` to survive a stack overflow:
+  the guard page raises SIGSEGV and the handler needs another stack. Here an overflow raises
+  no signal (W3), and handlers run at the next kernel entry, on the stack in use.
+- *Cost:* a field per task; none measured.
+- *A wasm-first version:* keep the call for compatibility (programs make it), knowing it
+  cannot serve its main purpose. That limit should be in the signals interface.
+
+**W10. Atomic instructions in code that runs on one thread.** Option A (section 3) and TLS
+option T1 (5.10, line 713).
+- *Why it does not fit:* both build programs for a shared memory with atomic locks. That
+  carries over the assumption that threads run in parallel, even where they do not: green
+  mode in A, and every program that never makes a thread, if T1 is applied to all of them.
+- *Cost:* measured: an uncontended lock costs 12 to 16 ns with atomic instructions, against
+  about 1 ns plain (4.3).
+- *A wasm-first version:* in the doc already, as the choices of 5.12: a shared-memory build
+  only for threaded programs, and plain locks wherever only one stack runs at a time.
+
+**W11. Linux's answers in a threaded W process: fork, SIGSTOP and execve.** Section 5.7,
+lines 612 to 623.
+- *Why it does not fit:* Linux stops or snapshots the other threads at any instruction. fork
+  takes a copy-on-write snapshot, SIGSTOP stops a thread wherever it is, and execve's
+  `de_thread` kills the others. Wasm can stop a Worker only by `terminate()`, which kills it
+  outright, so a thread that never enters the kernel cannot be paused. The doc states these
+  limits but gives no wasm-first version.
+- *Cost:* none measured. Chromium keeps a terminated Worker running for about 2 s (section 3
+  W).
+- *Options that would fit wasm (not studied):* answer fork in a process with more than one
+  Worker thread with an error and point programs to `spawn` (`posix_spawn`), which the system
+  already has. Make SIGSTOP take effect at a thread's next kernel entry. End the other threads
+  of an execve with `terminate()`, which matches what `de_thread` does to them.
+
+### 13.2 Checked and found to fit
+
+- **Signals at the next kernel entry** (5.7) and **deferred-only cancellation** (5.9). Both
+  are already built around wasm not being able to interrupt running code.
+- **The page-thread rule and its guard** (5.0). It is derived from engine behaviour, and the
+  host scans each module for the wait opcodes.
+- **Futex atomicity in W** (5.5). It is a shim export doing an atomic load or
+  read-modify-write, not a `memory.copy`.
+- **The futex key** (5.4). It is (group, address), or (segment, offset) from the memory area,
+  because each process has its own memory.
+- **The restart rule for waits** (5.4). It follows the kernel's run-to-completion design,
+  not Linux's sleeping kernel threads.
+- **setjmp option E** (6). It uses wasm exception handling.
+- **TLS** (5.10). It works through `__tls_base` and wasm-ld's own symbols.
+- **Task identity, options a and b** (5.2). Both work through wasm globals or one kernel
+  load.
+- **Pages.** No 4 KiB page size is assumed in this area's code or design. The one
+  page-related mechanism is the guard page of W3.
+- **The robust list** (5.6). It keeps Linux's structure for glibc compatibility. Each entry
+  is read through the copy shim, the wasm way to reach a process's memory. The cost per
+  entry was not measured.

@@ -1,0 +1,124 @@
+# First round, superseded by 07 and 08 (load 1.5 to 7.1; not used in the doc)
+# Raw output, copied unchanged from the session's record of each run (2026-12-01, UTC times).
+# Paths shortened: $TREE is the threads worktree, $MAIN the main checkout, $S a scratch folder (now gone).
+# Heredocs that wrote or edited a file are cut (marked [heredoc cut]). Prototype sources as committed are in
+# tools/thread-proto/, the rebuilt scratch scripts in tools/thread-proto/variants/; threads.md section 12
+# says which files changed between runs.
+
+=== run at 2026-12-01T00:52:36.075Z
+$ cd $TREE/tools/thread-proto && cat /proc/loadavg; node --expose-gc gt.mjs mem 1000; node --expose-gc gt.mjs mem 10000; nproc
+--- output
+7.08 2.86 1.35 4/1504 274149
+3 1000
+rss delta 11.5 MiB for 1000 parked threads = 11.8 KiB each (linear stack 4 KiB of it)
+3 10000
+rss delta 102.7 MiB for 10000 parked threads = 10.5 KiB each (linear stack 4 KiB of it)
+8
+
+=== run at 2026-12-01T00:53:29.442Z
+$ cd $TREE/tools/thread-proto && sed -i 's/REGION + 1000 \* SLOT/REGION + 300 * SLOT/g' wt.mjs && cat /proc/loadavg && node wt.mjs all && node --expose-gc wt.mjs mem 40
+--- output
+5.33 3.00 1.49 16/1515 276385
+Worker start to ready, ms (instantiate part): 64.59(2.02) 55.30(0.24) 62.00(0.87) 69.16(0.78) 88.56(0.46) 70.78(0.61) 83.74(0.56) 77.43(0.64) 81.47(0.46) 75.11(0.57) 98.07(0.26) 79.39(0.96)
+tls: a first 3 b first 3 a again 11 (expect 3 3 11)
+idle Worker message round trip, ms: best 0.0421 median 0.0642
+pingpong round trip us 11.253 11.251
+pingpong round trip us 10.722 10.701
+pingpong round trip us 8.585 8.585
+pingpong round trip us 6.781 6.781
+pingpong round trip us 6.863 6.863
+pingpong round trip us 7.254 7.254
+contended lock+inc+unlock ns per op per thread 159.8 160.0 counter 2000000 (expect 2000000)
+contended lock+inc+unlock ns per op per thread 98.0 95.3 counter 2000000 (expect 2000000)
+contended lock+inc+unlock ns per op per thread 101.8 99.7 counter 2000000 (expect 2000000)
+contended lock+inc+unlock ns per op per thread 106.8 105.8 counter 2000000 (expect 2000000)
+contended lock+inc+unlock ns per op per thread 103.7 102.9 counter 2000000 (expect 2000000)
+contended lock+inc+unlock ns per op per thread 105.1 106.2 counter 2000000 (expect 2000000)
+uncontended lock+inc+unlock ns 19.64
+uncontended lock+inc+unlock ns 22.74
+uncontended lock+inc+unlock ns 22.18
+uncontended lock+inc+unlock ns 21.87
+rss delta 427.5 MiB for 40 parked Worker threads = 10.69 MiB each
+
+=== run at 2026-12-01T00:55:07.859Z
+$ cd $TREE; grep -n "mode:" boot/*.mjs | head; grep -rn "WebSocket" boot/*.mjs | head -3; cd tools/thread-proto; cat /proc/loadavg; node serve.mjs gt; cat /proc/loadavg; node serve.mjs wt
+--- output
+boot/store.mjs:103:    if (this.crashAfter && ++this.writes >= this.crashAfter) { // test mode: die in the middle of this write
+boot/hostnet.mjs:15://   relay    for members: one WebSocket to /relay carrying Wisp v1 streams, each a TCP
+boot/hostnet.mjs:55:  const relayOn = !!(platform && platform.member && typeof WebSocket === 'function');
+boot/hostnet.mjs:217:  // The members' relay. One WebSocket for every stream, opened at the first connection and
+1.57 2.43 1.44 2/1541 280629
+ua Chrome/153.0.0.0 crossOriginIsolated=true SAB=function JSPI=function
+test: 1003 99 | 2000 7
+create: 1 0.009572249999968335 | 1 0.00801125000002794 | 1 0.007229749999986962 | 1 0.006873999999975786 | 1 0.006918500000005588 | 1 0.0069787500000093134 | 1 0.007040999999968335 | 1 0.00695
+pingpong: 2 0.0008813999999966473 | 2 0.00089125 | 2 0.0008881499999947846 | 2 0.0008532000000029803 | 2 0.0008452500000037253 | 2 0.0011241000000014902 | 2 0.0010141000000014901 | 2 0.0009219000000040979
+lock: 40 0.000002531499999994412 | 41 0.000013226250000018627 | 40 0.0000010984999999869616 | 41 0.000013363250000029801 | 40 0.0000010924999999813734 | 41 0.000013055499999970197 | 40 0.0000010947499999776483 | 41 0.00001384375 | 40 0.0000011737499999813735 | 41 0.000013526250000018626 | 40 0.0000010919999999925494 | 41 0.000013119499999983236
+mem: PSS delta 14.5 MiB for 2000 parked green threads = 7.4 KiB each
+1.53 2.40 1.44 2/1395 281033
+ua Chrome/153.0.0.0 crossOriginIsolated=true SAB=function JSPI=function
+Worker start to ready, ms (instantiate part): 12.36(0.62) 7.06(0.69) 9.52(0.60) 7.94(0.92) 9.83(0.59) 7.00(0.75) 9.61(0.52) 7.00(0.58) 9.74(0.53) 8.74(0.94) 7.81(0.65) 6.54(0.07) ; JSPI inside Worker: true
+tls: 3 3 11 (expect 3 3 11)
+idle Worker message round trip ms: best 0.015 median 0.030
+pingpong round trip us: 4.145 4.136 4.071 4.483 4.543 4.418
+contended lock+inc+unlock ns per op per thread: 183.8/184.0 91.7/88.4 100.5/98.4 103.8/104.1 100.3/99.1 102.5/101.6
+uncontended lock+inc+unlock ns: 12.93 13.93 13.94 13.81
+mem: PSS delta 49.5 MiB for 20 parked Worker threads = 2.48 MiB each
+
+=== run at 2026-12-01T00:56:36.952Z
+$ cd $TREE/tools/thread-proto && python3 - <<'EOF'
+  [heredoc cut]
+bash -c 'C="--target=wasm32 -O2 -nostdlib -ffreestanding -mexception-handling"; clang $C -c sjrt.c -o sjrt.o && clang $C -c sjtag.s -o sjtag.o && clang $C -mllvm -wasm-enable-sjlj -mllvm -wasm-use-legacy-eh=false -c sjlj.c -o sjlj.o && clang $C sjlj.o sjrt.o sjtag.o -o sjlj.wasm -Wl,--no-entry 2>&1|head' && cat /proc/loadavg && node sjlj.mjs
+--- output
+clang: warning: argument unused during compilation: '-O2' [-Wunused-command-line-argument]
+clang: warning: argument unused during compilation: '-ffreestanding' [-Wunused-command-line-argument]
+3.75 2.90 1.70 3/1415 289977
+1 42
+2 6
+3 1
+4 7
+plain loop ns 1.69
+setjmp ns 9.76
+longjmp depth 0 ns 525.11
+longjmp depth 20 ns 1563.5
+plain loop ns 1.65
+setjmp ns 1.34
+longjmp depth 0 ns 308.77
+longjmp depth 20 ns 1547.19
+plain loop ns 1.47
+setjmp ns 1.2
+longjmp depth 0 ns 278.09
+longjmp depth 20 ns 1585.41
+plain loop ns 1.55
+setjmp ns 1.28
+longjmp depth 0 ns 286.77
+longjmp depth 20 ns 1557.75
+plain loop ns 1.6
+setjmp ns 1.3
+longjmp depth 0 ns 303
+longjmp depth 20 ns 1491.05
+
+=== run at 2026-12-01T00:58:53.693Z
+$ cd $TREE/tools/thread-proto && firefox --version 2>/dev/null; python3 - <<'EOF'
+  [heredoc cut]
+cat /proc/loadavg; node serve.mjs env "" --firefox | head -3; node serve.mjs gt "" --firefox; node serve.mjs wt "n=10" --firefox
+--- output
+Mozilla Firefox 157.0
+3.01 3.03 1.92 3/1422 301008
+ua Firefox/157.0 crossOriginIsolated=true SAB=function JSPI=function
+timeout; chromium stderr tail:
+*** You are running in headless mode.
+ua Firefox/157.0 crossOriginIsolated=true SAB=function JSPI=function
+test: 1003 99 | 2000 7
+create: 1 0.344958 | 1 0.323055 | 1 0.33760199999999996 | 1 0.40561400000000014 | 1 0.396491 | 1 0.33810999999999986 | 1 0.338625 | 1 0.34903199999999995
+pingpong: 2 0.011456199999999953 | 2 0.005988600000000006 | 2 0.005757600000000021 | 2 0.006322799999999989 | 2 0.006165799999999944 | 2 0.006379000000000015 | 2 0.006049800000000032 | 2 0.0056134000000000375
+lock: 40 0.0000018669999999998254 | 41 0.000014048999999999796 | 40 0.0000016910000000003492 | 41 0.000013225 | 40 0.0000016900000000001456 | 41 0.000013366999999999825 | 40 0.0000016590000000000145 | 41 0.000013211999999999898 | 40 0.0000017299999999999273 | 41 0.000013445000000000072 | 40 0.0000016470000000001163 | 41 0.000013238999999999942
+mem: PSS delta 0.0 MiB for 2000 parked green threads = 0.0 KiB each
+ua Firefox/157.0 crossOriginIsolated=true SAB=function JSPI=function
+Worker start to ready, ms (instantiate part): 107.10(0.14) 9.60(0.06) 18.88(0.06) 7.34(0.04) 6.58(0.04) 10.18(0.06) 7.36(0.06) 13.78(0.06) 11.48(0.18) 18.14(0.08) 35.70(0.06) 22.06(0.06) ; JSPI inside Worker: true
+tls: 3 3 11 (expect 3 3 11)
+idle Worker message round trip ms: best 0.000 median 0.020
+pingpong round trip us: 6.524 5.781 5.552 5.476 5.388 5.147
+main thread (waitAsync) to Worker round trip us: 6.31 7.39 7.40 7.52 5.83 6.85
+contended lock+inc+unlock ns per op per thread: 92.9/93.0 93.2/92.9 83.0/82.7 79.1/79.4 73.3/73.2 65.3/63.3
+uncontended lock+inc+unlock ns: 13.28 12.21 13.14 13.56
+mem: PSS delta -4.7 MiB for 10 parked Worker threads = -0.47 MiB each

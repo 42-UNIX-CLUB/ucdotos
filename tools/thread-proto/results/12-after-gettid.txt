@@ -1,0 +1,39 @@
+# The tree after gettid: suites, forktest, sysbench, syscall_pid disassembly (threads.md 4.6)
+# Raw output, copied unchanged from the session's record of each run (2026-12-01, UTC times).
+# Paths shortened: $TREE is the threads worktree, $MAIN the main checkout, $S a scratch folder (now gone).
+# Heredocs that wrote or edited a file are cut (marked [heredoc cut]). Prototype sources as committed are in
+# tools/thread-proto/, the rebuilt scratch scripts in tools/thread-proto/variants/; threads.md section 12
+# says which files changed between runs.
+
+=== run at 2026-12-01T02:22:59.352Z
+$ cd $TREE && cat /proc/loadavg && make B=build-threads test 2>&1 | grep -E "checks|passed|failed|FAIL|Error|ok$" | tail -30; echo "exit=${PIPESTATUS[0]}"; cat /proc/loadavg
+--- output
+2.25 2.68 3.07 13/1744 578633
+  ok    kernel   : ktest: 345 checks, 0 failed
+  ok    kernel, session entitled to administration: ktest: 62 checks, 0 failed
+  ok    C library: libctest: 336 checks, 0 failed
+  ok    uconf    : uconftest: 66 checks, 0 failed
+  ok    shell    : sh-tests: 250 checks, 250 passed, 0 failed
+  ok    sound    : audiotest: 37 checks, 0 failed
+  ok    network  : nettest: 89 checks, 0 failed
+  ok    router   : routertest: 24 checks, 0 failed
+  ok    platform : platform-local: 27 passed, 0 failed
+all suites passed
+exit=
+3.14 2.88 3.13 4/1744 581776
+
+=== run at 2026-12-01T02:23:35.068Z
+$ cd $TREE && node tools/run.mjs --build=build-threads --init=/bin/forktest 2>&1 | tail -1; for i in 1 2 3; do echo "load $(cut -d' ' -f1 /proc/loadavg) $(node tools/run.mjs --build=build-threads --init=/bin/sysbench 2>&1 | grep -E '^ +getppid' | awk '{print "getppid best", $2, "cold", $4}')"; done
+--- output
+forktest: 17 checks, 0 failed
+load 2.97 getppid best 12.8 cold 194
+load 3.77 getppid best 14.3 cold 290
+load 4.70 getppid best 11.4 cold 175
+
+=== run at 2026-12-01T02:24:05.214Z
+$ cd $TREE && f() { llvm-objdump -d "$1" 2>/dev/null | awk '/<syscall_pid>:/{p=1;next} /^[0-9a-f]+ <.*>:$/{if(p)exit} p' | sed -E 's/^ *[0-9a-f]+: //' | sed -E 's/\t+/ /g'; }; f $MAIN/build-posix-survey/kernel.wasm > $S/sp-main.txt; f build-threads/kernel.wasm > $S/sp-new.txt; wc -l $S/sp-*.txt; diff $S/sp-main.txt $S/sp-new.txt | head -20; echo diff-exit=$?
+--- output
+ 148 $S/sp-main.txt
+ 148 $S/sp-new.txt
+ 296 total
+diff-exit=0

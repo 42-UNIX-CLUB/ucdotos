@@ -1,0 +1,32 @@
+# Check of the rebuilt variants/ scripts, 2026-12-04 (threads.md section 12.9).
+# A clean export of main b46a945 in a scratch folder ($V/vtree), variants made by mkvariants.py.
+
+$ git archive b46a945 | tar -x -C $V/vtree; git show b46a945:boot/host.mjs > $V/v/host.mjs.orig
+$ python3 -I tools/thread-proto/variants/mkvariants.py $V/vtree/kernel/syscall.c $V/v/host.mjs.orig $V/v
+trampoline instantiations patched: 3
+$ cp $V/v/syscall-b.c $V/vtree/kernel/syscall.c; cd $V/vtree; nice make B=build-vb PROGS="sysbench init sh" -j4
+exit=0
+$ cmp $V/vtree/build-vb/kernel.wasm $TREE/build-thr-b/kernel.wasm
+differ: byte 140732 (5 bytes differ in all)
+  the only difference is the build time in the kernel's version string:
+  "#1 Dec  1 2026 01:50:48" (build-thr-b, the binary measured on 2026-12-01) against "#1 Dec  4 2026 05:10:53";
+  llvm-objdump -d of both, addresses stripped: no difference.
+$ (base) git show b46a945:kernel/syscall.c > kernel/syscall.c; nice make B=build-threads PROGS="sysbench init sh" -j4; cp -r build-vb build-thr-b
+$ cat /proc/loadavg
+3.06 1.67 0.87 2/1430 1954714
+$ ab.sh 3      (run from $V/vtree; S=$V/v)
+base 3.06 8.15 100
+a 2.89 10.0 124
+b 2.74 9.23 106
+base 2.68 9.50 141
+a 2.63 10.8 138
+b 2.66 11.5 145
+base 2.68 10.1 197
+a 2.55 10.7 149
+b 2.42 10.6 133
+$ cat /proc/loadavg
+2.39 1.68 0.91 3/1448 1956517
+$ cmp boot/host.mjs $V/v/host.mjs.orig
+(no output: the original host.mjs was put back)
+Columns: variant, load average (1 min) before the run, getppid best batch ns, getppid cold batch ns.
+Node v26.10.0, Intel Core i7-8665U (8 threads), Linux 7.2.8.

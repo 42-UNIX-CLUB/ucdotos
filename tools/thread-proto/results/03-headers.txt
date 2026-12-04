@@ -1,0 +1,110 @@
+# Cross-origin isolation, the router fetches, shared memory on the page thread, unshared wait (threads.md 4.7, 5.0)
+# Raw output, copied unchanged from the session's record of each run (2026-12-01, UTC times).
+# Paths shortened: $TREE is the threads worktree, $MAIN the main checkout, $S a scratch folder (now gone).
+# Heredocs that wrote or edited a file are cut (marked [heredoc cut]). Prototype sources as committed are in
+# tools/thread-proto/, the rebuilt scratch scripts in tools/thread-proto/variants/; threads.md section 12
+# says which files changed between runs.
+
+=== run at 2026-12-01T00:54:58.463Z
+$ cd $TREE/tools/thread-proto && cat > serve.mjs <<'EOF'
+  [heredoc cut]
+cat > proto.html <<'EOF'
+  [heredoc cut]
+cat > wt-worker.mjs <<'EOF'
+  [heredoc cut]
+cat > proto-page.mjs <<'EOF'
+  [heredoc cut]
+cat /proc/loadavg; node serve.mjs env; node serve.mjs env "" --nocoi; node serve.mjs env "" --coep=credentialless
+--- output
+1.67 2.48 1.44 2/1520 279958
+ua Chrome/153.0.0.0 crossOriginIsolated=true SAB=function JSPI=function
+{
+ "fetch cors-mode /cors": "200 hello from 8703 /cors",
+ "fetch no-cors /cors": "failed: Failed to fetch",
+ "fetch cors-mode /corp": "failed: Failed to fetch",
+ "fetch no-cors /corp": "type opaque",
+ "fetch cors-mode /plain": "failed: Failed to fetch",
+ "fetch no-cors /plain": "failed: Failed to fetch",
+ "sharedMemoryToWorker": "ok",
+ "waitAsync": "function"
+}
+ua Chrome/153.0.0.0 crossOriginIsolated=false SAB=undefined JSPI=function
+{
+ "fetch cors-mode /cors": "200 hello from 8703 /cors",
+ "fetch no-cors /cors": "type opaque",
+ "fetch cors-mode /corp": "failed: Failed to fetch",
+ "fetch no-cors /corp": "type opaque",
+ "fetch cors-mode /plain": "failed: Failed to fetch",
+ "fetch no-cors /plain": "type opaque",
+ "sharedMemoryToWorker": "failed: Failed to execute 'postMessage' on 'Worker': SharedArrayBuffer transfer requires self.crossOriginIsolated.",
+ "waitAsync": "function"
+}
+ua Chrome/153.0.0.0 crossOriginIsolated=true SAB=function JSPI=function
+{
+ "fetch cors-mode /cors": "200 hello from 8703 /cors",
+ "fetch no-cors /cors": "type opaque",
+ "fetch cors-mode /corp": "failed: Failed to fetch",
+ "fetch no-cors /corp": "type opaque",
+ "fetch cors-mode /plain": "failed: Failed to fetch",
+ "fetch no-cors /plain": "type opaque",
+ "sharedMemoryToWorker": "ok",
+ "waitAsync": "function"
+}
+
+=== run at 2026-12-01T00:58:40.917Z
+$ cd $TREE/tools/thread-proto && python3 - <<'EOF'
+  [heredoc cut]
+node serve.mjs env "" --nocoi | tail -6; which firefox firefox-esr 2>/dev/null || echo "no firefox"
+--- output
+ "fetch no-cors /plain": "type opaque",
+ "sharedMemoryToWorker": "failed: Failed to execute 'postMessage' on 'Worker': SharedArrayBuffer transfer requires self.crossOriginIsolated.",
+ "waitAsync": "function",
+ "sharedBuildOnThisThread": "runs, uncontended lock ns 17.50, buffer is SharedArrayBuffer",
+ "atomicWaitOnPageThread": "traps: Atomics.wait cannot be called in this context"
+}
+/usr/bin/firefox
+firefox-esr not found
+no firefox
+
+=== run at 2026-12-01T01:47:50.374Z
+$ cd $TREE/tools/thread-proto && python3 - <<'EOF'
+  [heredoc cut]
+node --check proto-page.mjs 2>&1 | head -3; node serve.mjs env skippark=1 --firefox --nocoi | tail -12; node serve.mjs env skippark=1 --firefox --coep=credentialless | tail -12
+--- output
+{
+ "fetch cors-mode /cors": "200 hello from 8703 /cors",
+ "fetch no-cors /cors": "type opaque",
+ "fetch cors-mode /corp": "failed: NetworkError when attempting to fetch resource.",
+ "fetch no-cors /corp": "type opaque",
+ "fetch cors-mode /plain": "failed: NetworkError when attempting to fetch resource.",
+ "fetch no-cors /plain": "type opaque",
+ "sharedMemoryToWorker": "failed: The WebAssembly.Memory object cannot be serialized. The Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy HTTP headers can be used to enable this.",
+ "waitAsync": "function",
+ "sharedBuildOnThisThread": "runs, uncontended lock ns 15.00, buffer is SharedArrayBuffer",
+ "atomicWaitOnPageThread": "skipped"
+}
+{
+ "fetch cors-mode /cors": "200 hello from 8703 /cors",
+ "fetch no-cors /cors": "type opaque",
+ "fetch cors-mode /corp": "failed: NetworkError when attempting to fetch resource.",
+ "fetch no-cors /corp": "type opaque",
+ "fetch cors-mode /plain": "failed: NetworkError when attempting to fetch resource.",
+ "fetch no-cors /plain": "type opaque",
+ "sharedMemoryToWorker": "ok",
+ "waitAsync": "function",
+ "sharedBuildOnThisThread": "runs, uncontended lock ns 15.70, buffer is SharedArrayBuffer",
+ "atomicWaitOnPageThread": "skipped"
+}
+
+=== run at 2026-12-01T01:56:25.886Z
+$ cd $TREE/tools/thread-proto && cat > uw.c <<'EOF'
+  [heredoc cut]
+clang --target=wasm32 -O2 -nostdlib -ffreestanding -matomics -mbulk-memory -Wl,--no-entry uw.c -o uw.wasm && node -e 'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync("uw.wasm")),{}).exports; try{console.log("returned",e.wait_unshared())}catch(x){console.log("Node traps:",x.message)}' && python3 - <<'EOF'
+  [heredoc cut]
+node serve.mjs env skippark=1 | grep -i unshared; node serve.mjs env skippark=1 --firefox | grep -i unshared
+--- output
+Node traps: Atomics.wait cannot be called in this context
+so far: {"fetch cors-mode /cors":"200 hello from 8703 /cors","fetch no-cors /cors":"failed: Failed to fetch","fetch cors-mode /corp":"failed: Failed to fetch","fetch no-cors /corp":"type opaque","fetch cors-mode /plain":"failed: Failed to fetch","fetch no-cors /plain":"failed: Failed to fetch","sharedMemoryToWorker":"ok","waitAsync":"function","waitOnUnsharedMemory":"traps: Atomics.wait cannot be called in this context","sharedBuildOnThisThread":"runs, uncontended lock ns 22.82, buffer is SharedArrayBuffer"}
+ "waitOnUnsharedMemory": "traps: Atomics.wait cannot be called in this context",
+so far: {"fetch cors-mode /cors":"200 hello from 8703 /cors","fetch no-cors /cors":"failed: NetworkError when attempting to fetch resource.","fetch cors-mode /corp":"failed: NetworkError when attempting to fetch resource.","fetch no-cors /corp":"type opaque","fetch cors-mode /plain":"failed: NetworkError when attempting to fetch resource.","fetch no-cors /plain":"failed: NetworkError when attempting to fetch resource.","sharedMemoryToWorker":"ok","waitAsync":"function","waitOnUnsharedMemory":"traps: atomic wait on non-shared memory","sharedBuildOnThisThread":"runs, uncontended lock ns 22.94, buffer is SharedArrayBuffer"}
+ "waitOnUnsharedMemory": "traps: atomic wait on non-shared memory",

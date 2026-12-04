@@ -1,0 +1,88 @@
+# Node figures of section 4 (G, W, setjmp)
+# Raw output, copied unchanged from the session's record of each run (2026-12-01, UTC times).
+# Paths shortened: $TREE is the threads worktree, $MAIN the main checkout, $S a scratch folder (now gone).
+# Heredocs that wrote or edited a file are cut (marked [heredoc cut]). Prototype sources as committed are in
+# tools/thread-proto/, the rebuilt scratch scripts in tools/thread-proto/variants/; threads.md section 12
+# says which files changed between runs.
+
+=== run at 2026-12-01T01:37:07.440Z
+$ cd $TREE/tools/thread-proto && S=$S/rerun-node.txt; { echo "load $(cat /proc/loadavg)"; node gt.mjs test; node gt.mjs create 20000; node gt.mjs pingpong 100000; node gt.mjs lock 40000000; node --expose-gc gt.mjs mem 10000; node wt.mjs all; node --expose-gc wt.mjs mem 40; node sjlj.mjs; echo "load $(cat /proc/loadavg)"; } > $S 2>&1; cat $S
+--- output
+load 1.77 2.77 2.61 3/1655 448199
+1003 99
+2000 7
+1 0.0049047899
+1 0.0038114338
+1 0.0036299879500000004
+1 0.00364237
+1 0.003497941349999999
+1 0.00404399095
+1 0.004902724649999999
+1 0.0037464549999999975
+2 0.0010647993
+2 0.00128208825
+2 0.0011053424999999998
+2 0.0009729900199999998
+2 0.0010489637300000003
+2 0.0010491425200000004
+2 0.00099464029
+2 0.0009909745999999995
+40 0.00000307231745
+41 0.000012064791224999998
+40 0.0000011981205999999985
+41 0.000013759168
+40 0.000001197264050000001
+41 0.000014007390300000003
+40 0.0000011989243250000016
+41 0.000013872566299999993
+40 0.000001222551199999998
+41 0.00001372442165
+40 0.0000012007220250000046
+41 0.000013706487425
+3 10000
+rss delta 108.3 MiB for 10000 parked threads = 11.1 KiB each
+Worker start to ready, ms (instantiate part): 20.20(0.16) 16.51(0.10) 16.07(0.09) 16.27(0.10) 23.51(0.14) 23.35(0.15) 22.01(0.17) 18.36(0.11) 15.99(0.10) 16.61(0.10) 17.69(0.10) 16.30(0.10)
+tls: a first 3 b first 3 a again 11 (expect 3 3 11)
+idle Worker message round trip, us (batches of 1000): cold 16.16 best 11.03 all 16.16 11.53 11.22 11.03 11.52 14.73 14.44 11.53
+pingpong round trip us 3.849 3.849
+pingpong round trip us 3.812 3.812
+pingpong round trip us 3.943 3.943
+pingpong round trip us 3.873 3.872
+pingpong round trip us 3.971 3.971
+pingpong round trip us 3.864 3.864
+contended lock+inc+unlock ns per op per thread 146.1 146.1 counter 2000000 (expect 2000000)
+contended lock+inc+unlock ns per op per thread 70.8 70.1 counter 2000000 (expect 2000000)
+contended lock+inc+unlock ns per op per thread 68.3 66.7 counter 2000000 (expect 2000000)
+contended lock+inc+unlock ns per op per thread 71.8 72.0 counter 2000000 (expect 2000000)
+contended lock+inc+unlock ns per op per thread 73.7 73.5 counter 2000000 (expect 2000000)
+contended lock+inc+unlock ns per op per thread 69.6 70.3 counter 2000000 (expect 2000000)
+uncontended lock+inc+unlock ns 11.98
+uncontended lock+inc+unlock ns 13.80
+uncontended lock+inc+unlock ns 13.74
+uncontended lock+inc+unlock ns 13.71
+rss delta 427.5 MiB for 40 parked Worker threads = 10.69 MiB each
+1 42
+2 6
+3 1
+4 7
+plain loop ns 1.31
+setjmp ns 7.17
+longjmp depth 0 ns 381.38
+longjmp depth 20 ns 1276.02
+plain loop ns 1.32
+setjmp ns 1.24
+longjmp depth 0 ns 245.43
+longjmp depth 20 ns 1297.9
+plain loop ns 1.32
+setjmp ns 1.08
+longjmp depth 0 ns 246.16
+longjmp depth 20 ns 1362.93
+plain loop ns 1.35
+setjmp ns 1.1
+longjmp depth 0 ns 259.55
+longjmp depth 20 ns 1370.31
+plain loop ns 1.35
+setjmp ns 1.19
+longjmp depth 0 ns 271.53
+longjmp depth 20 ns 1350.71
+load 2.23 2.81 2.63 3/1662 449199

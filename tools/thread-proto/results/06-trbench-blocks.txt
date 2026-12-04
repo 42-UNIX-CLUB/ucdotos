@@ -1,0 +1,22 @@
+# 5.2 first test, configurations in separate blocks (superseded by 08)
+# Raw output, copied unchanged from the session's record of each run (2026-12-01, UTC times).
+# Paths shortened: $TREE is the threads worktree, $MAIN the main checkout, $S a scratch folder (now gone).
+# Heredocs that wrote or edited a file are cut (marked [heredoc cut]). Prototype sources as committed are in
+# tools/thread-proto/, the rebuilt scratch scripts in tools/thread-proto/variants/; threads.md section 12
+# says which files changed between runs.
+
+=== run at 2026-12-01T01:32:09.621Z
+$ cd $TREE/tools/thread-proto && cat /proc/loadavg; for i in 1 2 3 4 5 6; do node trbench.mjs 10000000 | awk '{print $1, $7}'; done | sort | awk '{a[$1]=a[$1]" "$2} END{for(k in a) print k":"a[k]}'; cat /proc/loadavg
+--- output
+3.55 2.63 2.46 3/1652 423051
+const: best best best best best best
+mutable: best best best best best best
+3.20 2.59 2.45 3/1631 423377
+
+=== run at 2026-12-01T01:32:26.929Z
+$ cd $TREE/tools/thread-proto && cat /proc/loadavg; for i in 1 2 3 4 5 6; do node trbench.mjs 10000000 | awk '{print $1, $8}'; done | sort | awk '{a[$1]=a[$1]" "$2} END{for(k in a) print k":"a[k]}'; cat /proc/loadavg
+--- output
+3.20 2.59 2.45 3/1644 423439
+const: 11.14 6.57 6.70 7.03 7.97 8.09
+mutable: 10.51 13.83 14.32 8.51 8.70 9.19
+3.57 2.71 2.49 7/1672 425189

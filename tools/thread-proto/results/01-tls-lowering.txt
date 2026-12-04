@@ -1,0 +1,108 @@
+# TLS lowering in each build mode (threads.md 2, findings 1 and 2; 5.10)
+# Raw output, copied unchanged from the session's record of each run (2026-12-01, UTC times).
+# Paths shortened: $TREE is the threads worktree, $MAIN the main checkout, $S a scratch folder (now gone).
+# Heredocs that wrote or edited a file are cut (marked [heredoc cut]). Prototype sources as committed are in
+# tools/thread-proto/, the rebuilt scratch scripts in tools/thread-proto/variants/; threads.md section 12
+# says which files changed between runs.
+
+=== run at 2026-12-01T00:50:49.938Z
+$ cd $TREE/tools/thread-proto && bash -c '
+F="--target=wasm32 -O2 -nostdlib -ffreestanding"
+for mode in plain atomics shared; do
+  case $mode in
+    plain) C=""; L="";;
+    atomics) C="-matomics -mbulk-memory"; L="";;
+    shared) C="-matomics -mbulk-memory"; L="-Wl,--shared-memory -Wl,--max-memory=67108864";;
+  esac
+  echo "== $mode"
+  clang $F $C tls.c -o tls-$mode.wasm -Wl,--export=addr -Wl,--export=__tls_base -Wl,--export=__stack_pointer -Wl,--export=__tls_size $L 2>&1 | head -5
+  [ -f tls-$mode.wasm ] && node -e "
+const m=new WebAssembly.Module(require(\"fs\").readFileSync(\"tls-$mode.wasm\"));
+console.log(\"exports\",WebAssembly.Module.exports(m).map(e=>e.name+\":\"+e.kind).join(\" \"));
+const i=new WebAssembly.Instance(m,{}); const e=i.exports;
+console.log(\"addr\",e.addr(),\"tls_base\",e.__tls_base&&e.__tls_base.value);"
+done'
+--- output
+== plain
+wasm-ld: error: symbol exported via --export not found: __tls_size
+clang: error: linker command failed with exit code 1 (use -v to see invocation)
+== atomics
+wasm-ld: error: symbol exported via --export not found: __tls_size
+clang: error: linker command failed with exit code 1 (use -v to see invocation)
+== shared
+exports memory:memory __stack_pointer:global __tls_base:global __tls_size:global addr:function _start:function
+addr 65536 tls_base 65536
+
+=== run at 2026-12-01T00:50:55.874Z
+$ cd $TREE/tools/thread-proto && bash -c '
+F="--target=wasm32 -O2 -nostdlib -ffreestanding"
+for mode in plain atomics; do
+  case $mode in plain) C="";; atomics) C="-matomics -mbulk-memory";; esac
+  echo "== $mode"
+  clang $F $C tls.c -o tls-$mode.wasm -Wl,--export=addr -Wl,--export-if-defined=__tls_base -Wl,--export=__stack_pointer 2>&1 | head -5
+  node -e "
+const m=new WebAssembly.Module(require(\"fs\").readFileSync(\"tls-$mode.wasm\"));
+console.log(\"exports\",WebAssembly.Module.exports(m).map(e=>e.name+\":\"+e.kind).join(\" \"));
+const i=new WebAssembly.Instance(m,{}); const e=i.exports;
+console.log(\"addr\",e.addr(),\"tls_base\",e.__tls_base&&e.__tls_base.value);"
+  llvm-objdump -d tls-$mode.wasm | grep -A6 "<addr>:" | head -8
+done'
+--- output
+== plain
+exports memory:memory __stack_pointer:global addr:function _start:function __tls_base:global
+addr 65536 tls_base 65536
+0000006b <addr>:
+
+      6d: 41 80 80 84 80 00    	i32.const	65536
+      73: 0b           	end
+
+00000074 <_start>:
+
+== atomics
+exports memory:memory __stack_pointer:global addr:function __tls_base:global _start:function
+addr 65536 tls_base 65536
+0000006b <addr>:
+
+      6d: 23 81 80 80 80 00    	global.get	1
+      73: 41 80 80 80 80 00    	i32.const	0
+      79: 6a           	i32.add 
+      7a: 0b           	end
+
+=== run at 2026-12-01T00:51:03.848Z
+$ cd $TREE/tools/thread-proto && node -e '
+const m=new WebAssembly.Module(require("fs").readFileSync("tls-atomics.wasm"));
+const e=new WebAssembly.Instance(m,{}).exports;
+try{ e.__tls_base.value=200000; console.log("mutable; addr now",e.addr()); }catch(x){console.log("immutable",x.message)}'; llvm-objdump -d tls-atomics.wasm | grep -E "^[0-9a-f]+ <" 
+--- output
+immutable set WebAssembly.Global.value): Can't set the value of an immutable global.
+0000006a <CODE>:
+0000006b <addr>:
+0000007b <_start>:
+
+=== run at 2026-12-01T00:51:20.846Z
+$ cd $TREE/tools/thread-proto && cat > tlsmut.mjs <<'EOF'
+  [heredoc cut]
+node tlsmut.mjs tls-atomics.wasm tls-mut.wasm && node -e '
+const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync("tls-mut.wasm")),{}).exports;
+e.__tls_base.value=200000; console.log("addr after setting tls_base=200000:",e.addr());'
+--- output
+addr after setting tls_base=200000: 200000
+
+=== run at 2026-12-01T01:33:26.166Z
+$ cd $TREE/tools/thread-proto && bash -c 'F="--target=wasm32 -O2 -nostdlib -ffreestanding -matomics -mbulk-memory"; clang $F tls2.c -o tls2s.wasm -Wl,--shared-memory -Wl,--max-memory=1048576 -Wl,--export=__tls_size -Wl,--export=__tls_align -Wl,--export=addr_a -Wl,--export=addr_c -Wl,--export=__tls_base -Wl,--export=__wasm_init_tls' && node -e '
+const m=new WebAssembly.Module(require("fs").readFileSync("tls2s.wasm"));
+const mem=new WebAssembly.Memory({initial:16,maximum:16,shared:true});
+const imp=WebAssembly.Module.imports(m); const e=new WebAssembly.Instance(m,imp.length?{env:{memory:mem}}:{}).exports;
+console.log("shared link: __tls_size",e.__tls_size.value,"__tls_align",e.__tls_align.value,"&ta-base",e.addr_a()-e.__tls_base.value,"&tc-base",e.addr_c()-e.__tls_base.value);'
+--- output
+shared link: __tls_size 24 __tls_align 16 &ta-base 0 &tc-base 16
+
+=== run at 2026-12-01T01:33:34.739Z
+$ cd $TREE/tools/thread-proto && sed -i 's/^void _start/char *addr_b(void) { return tb; }\nvoid _start/' tls2.c && bash -c 'F="--target=wasm32 -O2 -nostdlib -ffreestanding -matomics -mbulk-memory"; X="-Wl,--export=addr_a -Wl,--export=addr_b -Wl,--export=addr_c -Wl,--export=__tls_base"; clang $F tls2.c -o tls2s.wasm -Wl,--shared-memory -Wl,--max-memory=1048576 -Wl,--export=__tls_size -Wl,--export=__tls_align $X && clang $F tls2.c -o tls2.wasm $X' && node -e '
+const fs=require("fs");
+for (const f of ["tls2s.wasm","tls2.wasm"]) { const m=new WebAssembly.Module(fs.readFileSync(f)); const imp=WebAssembly.Module.imports(m);
+const e=new WebAssembly.Instance(m,imp.length?{env:{memory:new WebAssembly.Memory({initial:16,maximum:16,shared:true})}}:{}).exports; const b=e.__tls_base.value;
+console.log(f, "size",e.__tls_size&&e.__tls_size.value,"align",e.__tls_align&&e.__tls_align.value,"offsets a b c",e.addr_a()-b,e.addr_b()-b,e.addr_c()-b); }'
+--- output
+tls2s.wasm size 132 align 16 offsets a b c 0 32 16
+tls2.wasm size undefined align undefined offsets a b c 0 32 16

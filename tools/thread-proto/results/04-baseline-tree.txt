@@ -1,0 +1,36 @@
+# The tree before gettid (threads.md 4.6)
+# Raw output, copied unchanged from the session's record of each run (2026-12-01, UTC times).
+# Paths shortened: $TREE is the threads worktree, $MAIN the main checkout, $S a scratch folder (now gone).
+# Heredocs that wrote or edited a file are cut (marked [heredoc cut]). Prototype sources as committed are in
+# tools/thread-proto/, the rebuilt scratch scripts in tools/thread-proto/variants/; threads.md section 12
+# says which files changed between runs.
+
+=== run at 2026-12-01T01:04:25.913Z
+$ cd $TREE && cat /proc/loadavg; for i in 1 2 3; do node tools/run.mjs --build=build-threads --init=/bin/sysbench 2>&1 | grep -iE "getppid|clock|pipe" | head -4; echo --; done; cat /proc/loadavg
+--- output
+1.87 2.70 2.10 3/1468 316487
+  sysbench  UC.OS 0.1.0 wasm32, clock resolution 95 ns
+  getppid                      8.12 ns      113 ns     13.5x  |   110 ns     172 ns    1662 ns
+  pipe write+read 64 B         55.8 ns      662 ns     7.47x  |   417 ns     482 ns    7256 ns
+  clock_gettime                71.7 ns      313 ns            |        -          -          -
+--
+  sysbench  UC.OS 0.1.0 wasm32, clock resolution 86 ns
+  getppid                      8.18 ns     98.3 ns     13.4x  |   110 ns     172 ns    1662 ns
+  pipe write+read 64 B         55.8 ns      535 ns     7.48x  |   417 ns     482 ns    7256 ns
+  clock_gettime                71.7 ns      303 ns            |        -          -          -
+--
+  sysbench  UC.OS 0.1.0 wasm32, clock resolution 88 ns
+  getppid                      9.78 ns      101 ns     11.2x  |   110 ns     172 ns    1662 ns
+  pipe write+read 64 B         55.8 ns      523 ns     7.48x  |   417 ns     482 ns    7256 ns
+  clock_gettime                71.7 ns      204 ns            |        -          -          -
+--
+1.68 2.60 2.08 2/1499 317233
+
+=== run at 2026-12-01T01:04:47.095Z
+$ cd $TREE && cat /proc/loadavg; node tools/run.mjs --build=build-threads --init=/bin/ktest 2>&1 | tail -2; node tools/run.mjs --build=build-threads --init=/bin/libctest 2>&1 | tail -1; node tools/run.mjs --build=build-threads --init=/bin/forktest 2>&1 | tail -1
+--- output
+1.71 2.59 2.08 4/1508 317313
+  info  getppid: 10.1 ns per call (0)
+ktest: 344 checks, 0 failed
+libctest: 335 checks, 0 failed
+forktest: 17 checks, 0 failed

@@ -1,0 +1,61 @@
+# H and W with Q1 through a stand-in kernel (threads.md 3, 4.2, 5.5)
+# Raw output, copied unchanged from the session's record of each run (2026-12-01, UTC times).
+# Paths shortened: $TREE is the threads worktree, $MAIN the main checkout, $S a scratch folder (now gone).
+# Heredocs that wrote or edited a file are cut (marked [heredoc cut]). Prototype sources as committed are in
+# tools/thread-proto/, the rebuilt scratch scripts in tools/thread-proto/variants/; threads.md section 12
+# says which files changed between runs.
+
+=== run at 2026-12-01T01:54:57.422Z
+$ cd $TREE/tools/thread-proto && python3 - <<'EOF'
+  [heredoc cut]
+node --check proto-page.mjs && cat /proc/loadavg && node serve.mjs h | tail -4 && node serve.mjs h "" --firefox | tail -4
+--- output
+4.12 3.21 2.59 3/1742 493276
+Worker spin 0: H, page thread (JSPI) and a Worker, every wait and wake through the kernel, round trip us: 18.50 10.78 11.29 9.37 9.29 10.05
+Worker spin 0: W with Q1, two Workers, every wait and wake through the kernel, round trip us: 14.78 14.23 15.94 26.38 29.60 21.25
+Worker spin 200000: H, page thread (JSPI) and a Worker, every wait and wake through the kernel, round trip us: 2.02 1.82 1.90 1.78 1.75 1.74
+Worker spin 200000: W with Q1, two Workers, every wait and wake through the kernel, round trip us: 2.70 2.92 4.04 3.60 4.06 3.26
+Worker spin 0: H, page thread (JSPI) and a Worker, every wait and wake through the kernel, round trip us: 57.07 51.09 73.54 70.69 99.69 55.79
+Worker spin 0: W with Q1, two Workers, every wait and wake through the kernel, round trip us: 39.21 21.27 30.33 27.04 42.52 38.87
+Worker spin 200000: H, page thread (JSPI) and a Worker, every wait and wake through the kernel, round trip us: 7.41 5.64 5.53 5.79 5.57 4.81
+Worker spin 200000: W with Q1, two Workers, every wait and wake through the kernel, round trip us: 4.10 3.71 3.82 5.97 8.88 27.09
+
+=== run at 2026-12-01T02:03:37.456Z
+$ cd $TREE/tools/thread-proto && for b in "" --firefox; do for i in 1 2; do echo "== ${b:-chromium} run $i load $(cut -d' ' -f1 /proc/loadavg)"; node serve.mjs h "" $b | grep -v "^ua" | sed 's/every wait and wake through the kernel, //'; done; done; echo "end load $(cut -d' ' -f1 /proc/loadavg)"
+--- output
+== chromium run 1 load 6.69
+Worker spin 0: H, page thread (JSPI) and a Worker, round trip us: 14.40 12.03 10.86 10.11 10.07 11.32
+Worker spin 0: W with Q1, two Workers, round trip us: 16.12 15.61 15.58 17.07 19.73 22.04
+Worker spin 200000: H, page thread (JSPI) and a Worker, round trip us: 1.97 1.74 1.78 1.73 1.79 1.75
+Worker spin 200000: W with Q1, two Workers, round trip us: 2.43 2.68 3.58 3.24 3.14 2.90
+== chromium run 2 load 6.55
+Worker spin 0: H, page thread (JSPI) and a Worker, round trip us: 15.04 10.13 9.81 10.95 10.06 9.97
+Worker spin 0: W with Q1, two Workers, round trip us: 15.04 14.64 17.72 17.77 18.10 20.59
+Worker spin 200000: H, page thread (JSPI) and a Worker, round trip us: 2.02 1.90 1.80 1.81 1.87 1.86
+Worker spin 200000: W with Q1, two Workers, round trip us: 3.41 3.00 3.78 3.19 2.87 2.70
+== --firefox run 1 load 6.35
+Worker spin 0: H, page thread (JSPI) and a Worker, round trip us: 23.78 16.60 26.97 28.70 31.99 33.89
+Worker spin 0: W with Q1, two Workers, round trip us: 24.08 31.50 25.16 18.58 15.64 18.37
+Worker spin 200000: H, page thread (JSPI) and a Worker, round trip us: 4.97 4.96 4.94 4.70 4.78 3.65
+Worker spin 200000: W with Q1, two Workers, round trip us: 3.52 3.61 3.25 3.97 20.30 7.71
+== --firefox run 2 load 6.61
+Worker spin 0: H, page thread (JSPI) and a Worker, round trip us: 47.37 16.23 31.14 22.91 43.39 25.68
+Worker spin 0: W with Q1, two Workers, round trip us: 20.73 19.99 21.05 15.62 16.03 18.19
+Worker spin 200000: H, page thread (JSPI) and a Worker, round trip us: 4.85 4.88 4.63 3.58 4.43 3.75
+Worker spin 200000: W with Q1, two Workers, round trip us: 3.45 3.48 4.61 2.93 3.07 2.88
+end load 6.51
+
+=== run at 2026-12-01T02:13:29.886Z
+$ cd $TREE/tools/thread-proto && for b in "" --firefox; do echo "== ${b:-chromium} load $(cut -d' ' -f1 /proc/loadavg)"; node serve.mjs h "" $b | grep -v "^ua" | sed 's/every wait and wake through the kernel, //'; done; echo "end load $(cut -d' ' -f1 /proc/loadavg)"
+--- output
+== chromium load 3.42
+Worker spin 0: H, page thread (JSPI) and a Worker, round trip us: 10.25 9.07 9.40 8.98 8.76 8.67
+Worker spin 0: W with Q1, two Workers, round trip us: 13.10 14.65 13.33 14.29 14.77 14.01
+Worker spin 200000: H, page thread (JSPI) and a Worker, round trip us: 1.73 1.67 1.63 1.93 1.76 1.74
+Worker spin 200000: W with Q1, two Workers, round trip us: 3.29 2.71 2.87 3.36 3.20 2.62
+== --firefox load 3.38
+Worker spin 0: H, page thread (JSPI) and a Worker, round trip us: 19.22 15.74 14.63 16.29 13.69 16.48
+Worker spin 0: W with Q1, two Workers, round trip us: 21.29 15.09 15.15 16.12 14.88 16.20
+Worker spin 200000: H, page thread (JSPI) and a Worker, round trip us: 5.16 4.44 3.12 3.14 3.16 3.45
+Worker spin 200000: W with Q1, two Workers, round trip us: 2.95 2.71 2.70 2.70 2.73 2.72
+end load 3.51
