@@ -1,0 +1,51 @@
+diff --git a/kernel/proc.c b/kernel/proc.c
+index fa631a4..c537f43 100644
+--- a/kernel/proc.c
++++ b/kernel/proc.c
+@@ -76,7 +76,8 @@ int fd_alloc(struct proc *p, struct file *f, int from) {
+    * nothing would close. */
+   if (p->state != P_RUN) return -EBADF;
+   if (from < 0) return -EINVAL;
+-  for (int i = from; i < NFD; i++) if (!p->fd[i]) { p->fd[i] = f; p->cloexec[i] = 0; return i; }
++  int max = p->rlim[RLIMIT_NOFILE].cur < NFD ? (int)p->rlim[RLIMIT_NOFILE].cur : NFD;
++  for (int i = from; i < max; i++) if (!p->fd[i]) { p->fd[i] = f; p->cloexec[i] = 0; return i; }
+   return -EMFILE;
+ }
+ struct file *fd_get(int fd) { return (fd >= 0 && fd < NFD) ? cur->fd[fd] : NULL; }
+@@ -102,6 +103,11 @@ int proc_spawn(struct proc *parent, const char *path, u8 *args, u32 args_len, co
+   if ((exe->mode & S_IFMT) != S_IFREG) return -EACCES;
+   { int e = vfs_may_exec(exe); if (e) return e; } /* file system: no execute bit, or contents still loading (kernel/vfs.c) */
+   if (exe->size < 8 || memcmp(exe->data, "\0asm", 4)) return -ENOEXEC;
++  if (parent && fscred[parent->pid].uid != 0 && vfs_enforce >= 2) {
++    int n = 0; u32 uid = fscred[parent->pid].uid;
++    for (int i = 1; i < NPROC; i++) if (procs[i].state != P_FREE && fscred[i].uid == uid) n++;
++    if ((u64)n >= parent->rlim[RLIMIT_NPROC].cur) return -EAGAIN;
++  }
+   int pid = pid_alloc();
+   if (!pid) return -EAGAIN;
+   struct proc *p = &procs[pid];
+diff --git a/kernel/syscall.c b/kernel/syscall.c
+index e5d60ba..6ed15ef 100644
+--- a/kernel/syscall.c
++++ b/kernel/syscall.c
+@@ -37,7 +37,7 @@ static long sys_lseek(int fd, long off, int whence) {
+ }
+ static long sys_dup3(int old, int new, int flags) {
+   struct file *f = fd_get(old);
+-  if (!f || new < 0 || new >= NFD) return -EBADF;
++  if (!f || new < 0 || new >= NFD || (u64)new >= cur->rlim[RLIMIT_NOFILE].cur) return -EBADF;
+   if (old == new || (flags & ~O_CLOEXEC)) return -EINVAL;
+   if (cur->state != P_RUN) return -EBADF; /* see fd_alloc */
+   /* Install first, close after: closing the old file can hang up a terminal, which can
+@@ -343,6 +343,11 @@ static __attribute__((noinline)) int slice_over(long nr) {
+     /* a handler is pending now: if this call would block, block() interrupts it (EINTR);
+      * otherwise it runs at the next call */
+   }
++  if (cur->rlim[RLIMIT_CPU].cur != ~0ull) {
++    double used = cur->cpu_ms + (cur->resumed_at > 0 ? now - cur->resumed_at : 0);
++    if (used >= (double)cur->rlim[RLIMIT_CPU].max * 1000.0) { sig_send(cur, SIGKILL, 0x80, 0, 0); cur->kick_ret = -ERESTARTSYS; return 1; }
++    if (used >= (double)cur->rlim[RLIMIT_CPU].cur * 1000.0) sig_send(cur, 24 /* SIGXCPU */, 0x80, 0, 0);
++  }
+   if (cur->slice_start == 0) { cur->slice_start = now; return 0; }
+   return now - cur->slice_start > SLICE_MS;
+ }

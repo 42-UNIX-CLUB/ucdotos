@@ -188,8 +188,10 @@ Enforcement prototype (section 5.3): `RLIMIT_NOFILE` in `fd_alloc` and `dup3`,
 `RLIMIT_NPROC` at spawn, `RLIMIT_CPU` at the time-slice check, built from this branch and
 compared with it (10 runs): every row's best equal within 2% (getppid 8.75 / 8.74 ns, open +
 close 126 / 126 ns, spawn 51.3 / 51.7 us) and medians within the noise in both directions
-(pipe 0.93, read 0.95, open + close 1.04, spawn 0.98). The prototype is not in the branch,
-and only its cost was measured, not its behaviour.
+(pipe 0.93, read 0.95, open + close 1.04, spawn 0.98). The prototype is not wired into the
+kernel. Its source, how each number was produced, and a behaviour check made on 2026-12-04
+(which found three differences from Linux: `F_DUPFD` past the limit, no check at clone, and
+a `SIGXCPU` storm past the soft CPU limit) are in `research/prototypes/limit-enforcement/`.
 
 ## 4. Linux distributions in the browser: what this area means for `lx`
 
@@ -334,3 +336,191 @@ by the kernel per session (set by init or a future login program, as Linux's
   are tested).
 - Any of this in a browser: every run above is under Node.
 - `lx` guests: `lx` was not changed and not run against this kernel.
+
+## 8. WASM-first review
+
+Requested by the owners on 2026-12-04: every part of this branch that carries a Linux
+mechanism over without adapting it to wasm. Facts only; nothing here was changed, and no
+recommendation is made. Lines are at `e93861a`. "Slot" is one entry of the process table
+(`struct proc`, 3,168 bytes on this branch).
+
+### 8.1 Parts that do not fit wasm
+
+**1. The sixteen Linux resource limits, kept as a table.**
+`kernel/kernel.h:267`, `kernel/resource.c:32-55` (defaults, inheritance) and `:138-174`
+(get and set).
+- Why it does not fit: most limits name something a wasm process does not have, or that
+  the kernel cannot see.
+  - `RLIMIT_AS` and `RLIMIT_DATA`: a program grows its memory with `memory.grow`, with no
+    system call.
+  - `RLIMIT_STACK`: fixed at link time (`-z stack-size=1048576`, `Makefile:17`).
+  - `RLIMIT_RSS`, `MEMLOCK`, `CORE`, `LOCKS`: there is no paging, no swap and no core dump.
+  - `RLIMIT_NICE`, `RTPRIO`, `RTTIME`: there is no scheduler (item 5).
+  - `RLIMIT_CPU`, `NOFILE`, `NPROC` and `FSIZE` could be enforced but are not.
+  `setrlimit` accepts and stores every one of them, so a program that sets
+  `RLIMIT_AS` to 64 MiB is told it succeeded and can still grow to 4 GiB.
+- Cost:
+  - 256 bytes per slot (16 KiB for 64 slots, 8% of a slot).
+  - A 256-byte copy at every spawn and clone.
+  - About 60 lines.
+  - `getrlimit` 22.5 ns (section 3.2).
+- A wasm-first version would keep only limits that name a resource the machine has:
+  - The memory maximum of an instance. The engine enforces it on `memory.grow` at no cost,
+    if programs import their memory and the host sets `maximum` at spawn and exec
+    (section 5.3, option b).
+  - The descriptor table, the process table, and CPU time measured at the time-slice
+    check (the prototype).
+  - The other numbers would be reported as fixed facts. `setrlimit` on them would either
+    succeed without effect (today) or be refused. Programs such as shells call
+    `setrlimit` and do not expect a refusal when they lower a limit.
+
+**2. The stack limit reports one number for every program.**
+`kernel/resource.c:35`.
+- Why it does not fit: on Linux the stack limit decides the stack of the next exec. Here
+  each program's stack is placed in its own memory by the linker (`--stack-first`,
+  `Makefile:17`). The 1 MiB reported is true only for programs linked by this `Makefile`.
+  `setrlimit(RLIMIT_STACK)` cannot change it for any program.
+- Cost: none at run time.
+- A wasm-first version would report the stack size of the running module, read from the
+  module at load: with `--stack-first` the stack ends at the initial `__stack_pointer`,
+  which every program exports (`Makefile:17`). Changing it would remain impossible without
+  relinking.
+
+**3. CPU time split into user and system time.**
+`abi/abi.h:757-763` (`k_rusage`, `k_tms`), `kernel/resource.c:107` and `:123`,
+`libc/include/sys/resource.h:15`.
+- Why it does not fit: Linux charges time spent in the kernel separately. Here a system
+  call is a direct wasm call on the same thread, and the host measures one figure per run:
+  `performance.now()` at resume and at park (`boot/host.mjs:330`, `:345`, `:384`), plus
+  `proc_exit` for the last run (`kernel/proc.c:160`). `ru_stime` and `tms_stime` are always
+  0. The figure is the wall time of the run on the one thread. It includes kernel time,
+  and any engine work done on that thread during the run (garbage collection,
+  compilation). Its resolution is the host clock's: 0.1 ms in Chrome and about 1 ms in
+  Firefox (PERFORMANCE.md), so a run shorter than that can count as 0.
+- Cost:
+  - One kernel call from the host at every park.
+  - One clock read at exit.
+  - `getrusage` 85 ns, most of it one clock read.
+  - 16 bytes of always-zero system time in every `rusage`.
+- A wasm-first version would report the one figure the machine has, as the time a process
+  held the thread. Splitting it needs a clock read at every kernel entry and exit, 100 to
+  200 ns each (section 5.5). Wasm has no instruction counter. A build that counts
+  instructions would need the compiler to insert the counting into every program. Browsers
+  offer nothing like wasmtime's fuel.
+
+**4. `rusage` fields with no wasm counterpart, and `ru_maxrss`.**
+`abi/abi.h:760-761`, `kernel/resource.c:73-77` and `:108`.
+- Why it does not fit:
+  - `ru_ixrss`, `idrss`, `isrss`, `minflt`, `majflt` and `nswap` are about pages, faults and
+    swap. A wasm memory has no page faults the kernel can see, and there is no swap. They
+    are always 0.
+  - `ru_maxrss` is the size of the program's linear memory (64 KiB pages). Wasm memory
+    never shrinks and counts pages that were never touched, including the 1 MiB stack.
+    Every process reports at least 1,152 KiB. That is reserved size, not the resident
+    size Linux reports.
+  - `ru_inblock`, `oublock`, `msgsnd`, `msgrcv` and `nsignals` could be counted (file
+    system, IPC and signal paths) and are not. That is a parity gap, not a wasm one.
+- Cost:
+  - 56 bytes of mostly-zero fields copied per call.
+  - One shim call for the memory size per `getrusage` and per exit.
+- A wasm-first version would report the memory size under its own meaning (reserved
+  linear memory), and drop or zero the page fields by design. It could count `memory.grow`
+  calls in place of faults, but only if the C library reported them: the kernel never sees
+  a `memory.grow`.
+
+**5. Nice values, scheduling policies and real-time priorities.**
+`kernel/resource.c:176-268`, `kernel/kernel.h:272-273`, `libc/src/proc.c:52-72`.
+- Why it does not fit: the kernel does not choose who runs. A process runs until it blocks
+  or its 8 ms slice ends, and the host's event loop and JSPI decide which parked process
+  resumes. The full Linux model is carried over with its permission rules:
+  - nice -20 to 19
+  - `SCHED_OTHER`, `BATCH`, `IDLE`, `FIFO`, `RR`
+  - priorities 1 to 99 and `SCHED_RESET_ON_FORK`
+  - `RLIMIT_NICE` and `RLIMIT_RTPRIO` checks
+  Every call succeeds as on Linux and nothing changes. One answer is false:
+  `sched_rr_get_interval` returns 0 for a `SCHED_FIFO` process, meaning "no time slice",
+  but that process is still preempted every 8 ms like any other.
+- Cost:
+  - 4 bytes per slot.
+  - About 90 lines.
+  - `getpriority` 13.5 ns, and 50 ns for a process group (a table scan).
+- A wasm-first version is one of the options in section 5.4:
+  - a slice length per priority at the existing check
+  - a run queue in the host
+  - priorities that decide which processes get a Worker
+  - or only the policies that are true (`SCHED_OTHER`), with the others refused
+
+**6. CPU affinity, `sched_getcpu` and `cpu_set_t` for 1,024 CPUs.**
+`kernel/resource.c:270-285`, `libc/src/proc.c:88-102`, `libc/include/sched.h:19-20`.
+- Why it does not fit: there is one thread, so "one CPU, number 0" is true today, and
+  `sched_setaffinity` is accepted with no meaning. If processes ever run in Workers (not
+  built, `docs/WORKER-PROCESSES.md`), the number of CPUs becomes the number of Workers or
+  `navigator.hardwareConcurrency`. Browsers give no way to pin a Worker to a core, so
+  affinity masks still could not be honoured.
+- Cost: negligible (a 4-byte mask; programs carry a 128-byte `cpu_set_t`).
+- A wasm-first version would define a CPU as a thread the machine can run programs on. It
+  would report their number, and accept masks over them without pinning.
+
+**7. `personality`.**
+`kernel/resource.c:348`, `kernel/kernel.h:271`.
+- Why it does not fit: Linux personalities switch things this machine does not have:
+  - address space randomisation (`ADDR_NO_RANDOMIZE`)
+  - executable data (`READ_IMPLIES_EXEC`)
+  - smaller address spaces (`ADDR_LIMIT_32BIT`, `ADDR_LIMIT_3GB`)
+  - other systems' ABIs
+  Wasm has no randomisation, never executes data, and always has a 32-bit address space.
+  Any value is stored and returned, and nothing reads it (no other kernel file mentions
+  it).
+- Cost: 4 bytes per slot.
+- A wasm-first version would answer a fixed `PER_LINUX` and either ignore flags or accept
+  only those that are true by construction.
+
+**8. The dumpable flag (`PR_SET_DUMPABLE`, and its reset at a set-user-ID exec).**
+`kernel/resource.c:57-62` and `:295-298`, `kernel/proc.c:117`, `kernel/fork.c:121-123`.
+- Why it does not fit: on Linux the flag decides whether a core dump is written and who
+  may trace the process or read `/proc/PID/mem`. Here there are no core dumps, no
+  `ptrace`, and `/proc` does not look at it. It is set, cleared and reported, and nothing
+  else reads it (no other kernel file mentions it).
+- Cost: 1 byte per slot, about 8 lines, and an id comparison at every exec.
+- A wasm-first version would tie it to something that exists, for example who may read
+  another process's entries in `/proc` or attach a host debugger. Otherwise it would report
+  a fixed value.
+
+**9. The process and descriptor limits report table sizes, not the real ceiling.**
+`kernel/resource.c:37-38`.
+- Why it does not fit: `RLIMIT_NPROC` says 63 and `RLIMIT_NOFILE` says 64 because those
+  are the tables. On wasm the first ceiling a tab hits is memory: at least 1,152 KiB of
+  wasm memory per process (section 5.2), 72 MiB for 64 processes. No limit or `sysconf`
+  value reports how many processes the memory left can hold.
+- Cost: none at run time.
+- A wasm-first version would derive the process limit from the memory the host can still
+  give. Browsers do not report that number: Chromium's non-standard `performance.memory`
+  covers the JavaScript heap, not how much more wasm memory can be allocated.
+
+**10. Limits and signals that act only at a system call (enforcement prototype).**
+`research/prototypes/limit-enforcement/` (not wired in), and the signal design
+(`kernel/signal.c`).
+- Why it does not fit: `SIGXCPU`, the `SIGKILL` at the hard CPU limit, and a parent-death
+  signal (`kernel/proc.c:173`) reach a running process only when it next enters the
+  kernel. A loop with no system call is never checked. The CPU check runs on every 256th
+  call, so a limit can be overshot by the CPU time of up to 255 calls. The prototype also
+  repeats `SIGXCPU` on every call once past the soft limit (its README, section 3).
+- Cost: measured as nil with no limit set; not measured with a limit set.
+- A wasm-first version: within one thread, nothing can stop a loop with no system call.
+  With processes in Workers, the host could end a Worker that is over its hard limit
+  (`Worker.terminate`) without its cooperation.
+
+### 8.2 Parts that were adapted (for completeness)
+
+- **Context switch counts** (`kernel/proc.c:39`, `kernel/syscall.c:354`): a voluntary
+  switch is a JSPI park, and an involuntary one is a time-slice preemption.
+- **`times`** (`kernel/resource.c:117-127`): it reads no clock, because a clock read
+  costs 60 to 100 ns from JavaScript. It uses the moment the process last started
+  running, less than one 10 ms tick behind.
+- **CPU time at exit** (`kernel/proc.c:158-160`): the host never accounts the last run of
+  a process that exits, so the kernel adds it.
+- **The wait calls, `getsid`, `prctl` names, subreapers, parent-death signals and
+  `no_new_privs`**: kernel state only, with no machine dependency. Linux's semantics apply
+  unchanged.
+- **The C library's `prctl`** (`libc/src/proc.c`): it reads only the arguments an option
+  takes, because a variadic argument that was not passed is garbage on wasm.
