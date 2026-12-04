@@ -134,7 +134,7 @@ rounded up in 32 bits, as there):
   and `MAP_*` are left out on purpose: a program that tests `#ifdef MAP_ANONYMOUS` then
   takes its path without mmap instead of failing to link.
 
-Tests and numbers (Node 26, i5-8250U, other sessions building; load given each time):
+Tests and numbers (Node 26, Intel i7-8665U, other sessions building; load given each time):
 
 | What | Result |
 |---|---|
