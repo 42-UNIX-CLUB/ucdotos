@@ -157,6 +157,7 @@ void proc_exit(struct proc *p, int code) {
    * never come back here for p. */
   p->exit_code = code;
   p->state = P_ZOMBIE;
+  sig_flush(p); /* its queued signals go back to the pool */
   int init_alive = p->pid != 1 && procs[1].state == P_RUN;
   for (int i = 1; i < NPROC; i++) { /* orphans go to init, dead orphans are reaped */
     struct proc *c = &procs[i];

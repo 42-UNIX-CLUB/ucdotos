@@ -471,7 +471,8 @@ struct hc_text { u32 ptr, len; };
 #define SYS_pmigrate 522 /* (ranges, n, flags = 0): move the caller into a fresh memory holding only these ranges
                           * (u32 start, u32 length pairs); same pid. Never returns on success: the new instance
                           * starts at the export __migrate_resume. See ARCHITECTURE.md 5. */
-#define SYS_sigtake 521 /* (struct sigtake *) -> next signal to run a handler for (its bit is cleared), or 0 */
+#define SYS_sigtake 521 /* (struct sigtake *, u64 *restore or 0, flags) -> next signal to run a handler for (its bit is
+                        * cleared), or 0; restore: the mask to put back first; flags: SIGTAKE_FIRST, SIGTAKE_EINTR */
 #define WUNTRACED 2
 #define E2BIG 7
 #define WCONTINUED 8
@@ -488,7 +489,15 @@ struct sigtake {
   u32 handler, flags;
   u64 oldmask;
   s32 signo, code, pid, status; /* code: Linux's si_code: 0 kill, 0x80 kernel, CLD_* for SIGCHLD */
+  u32 uid;                      /* pid, uid, status: siginfo's words at offsets 12, 16, 20 (status is si_value for SI_QUEUE) */
+  u32 interrupted;              /* with SIGTAKE_FIRST: bit 0 a blocking call was cut short, bit 1 it never restarts */
+  double deadline;              /* with SIGTAKE_FIRST: the interrupted call's deadline (host ms), held by the libc while handlers run */
+  u32 left_uaddr;               /* with it: where that call reports the time it had left (a struct timespec), or 0 */
+  u32 pad;
 };
+#define SIGTAKE_FIRST 1 /* sigtake flags (third argument): see sys_sigtake in kernel/signal.c */
+#define SIGTAKE_EINTR 2
+#define SIGTAKE_RESUME 4 /* the call restarts: give it back t.deadline */
 struct k_itimerval {
   s64 interval_sec;
   long interval_usec;
@@ -703,5 +712,36 @@ struct statfs {
 struct k_msghdr {        /* Linux's struct msghdr on a 32-bit machine */
   u32 name, namelen, iov, iovlen, control, controllen, flags;
 };
+
+/* --- signals: queued signals, waiting for a signal, alternate stacks (docs/syscalls/signals.md) --- */
+#define SYS_gettid 178             /* one thread per process: the pid (docs/syscalls/signals.md) */
+#define SYS_tkill 130              /* (tid, sig): one thread per process, so tid is a pid (docs/syscalls/signals.md) */
+#define SYS_sigaltstack 132
+#define SYS_rt_sigtimedwait 137    /* (set, siginfo *, timespec *, 8) */
+#define SYS_rt_sigqueueinfo 138    /* (pid, sig, siginfo *) */
+#define SYS_rt_sigreturn 139       /* no meaning here: handlers return normally (ENOSYS) */
+#define SYS_rt_tgsigqueueinfo 240  /* (tgid, tid, sig, siginfo *) */
+#define SIGRT_FIRST 32             /* the kernel queues signals 32 to 64 (Linux's kernel SIGRTMIN) */
+#define SIGQ_USER 1024             /* queued real-time signals one user (real uid of the receivers) may have pending */
+/* si_code values (Linux) */
+#define SI_USER 0
+#define SI_KERNEL 0x80
+#define SI_QUEUE -1
+#define SI_TIMER -2
+#define SI_MESGQ -3
+#define SI_ASYNCIO -4
+#define SI_SIGIO -5
+#define SI_TKILL -6
+/* Linux's siginfo_t on a 32-bit machine: 128 bytes. w[0], w[1], w[2] are the first words
+ * of the union at offsets 12, 16, 20: pid, uid, status or value for kill, sigqueue and
+ * SIGCHLD; timer id, overrun, value for timers. */
+struct k_siginfo { s32 signo, err, code; u32 w[29]; };
+/* Linux's stack_t on a 32-bit machine */
+struct k_stack { u32 sp; s32 flags; u32 size; };
+#define SS_ONSTACK 1
+#define SS_DISABLE 2
+#define SS_AUTODISARM (1u << 31)
+#define MINSIGSTKSZ 2048
+#define SIGSTKSZ 8192
 
 #endif

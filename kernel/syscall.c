@@ -98,7 +98,7 @@ static long sys_nanosleep(u32 ureq) {
     cur->sleep_until = now + (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
   }
   if (now >= cur->sleep_until) { cur->sleep_until = 0; return 0; }
-  return block(cur->sleep_until - now);
+  return block_nr(cur->sleep_until - now); /* as Linux: a handler ends a sleep with EINTR, SA_RESTART or not */
 }
 static long sys_clock_gettime(int clk, u32 uts) {
   double ms = clk == CLOCK_REALTIME ? host_epoch() : host_now();
@@ -117,8 +117,11 @@ static long sys_uname(u32 ubuf) {
   strlcpy(u.machine, "wasm32", 65);
   return copy_to_user(ubuf, &u, sizeof u);
 }
-static long sys_ppoll(u32 ufds, u32 nfds, u32 utimeout) {
+/* ppoll(fds, nfds, timeout, sigmask, sigsetsize). As Linux: the mask is in force while it
+ * waits (sig_mask_begin), and the time left is written back to *timeout when it returns. */
+static long sys_ppoll(u32 ufds, u32 nfds, u32 utimeout, u32 umask, u32 masksize) {
   struct pollfd fds[NFD];
+  cur->left_uaddr = 0;
   if (nfds > NFD) return -EINVAL;
   if (copy_from_user(fds, ufds, nfds * sizeof fds[0])) return -EFAULT;
   double now = host_now(), timeout = -1;
@@ -127,6 +130,13 @@ static long sys_ppoll(u32 ufds, u32 nfds, u32 utimeout) {
     if (copy_from_user(&ts, utimeout, sizeof ts)) return -EFAULT;
     if (ts.tv_sec < 0 || ts.tv_nsec < 0 || ts.tv_nsec >= 1000000000) return -EINVAL;
     timeout = (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+  }
+  if (umask && !cur->in_sigsuspend) {
+    u64 set;
+    if (masksize != 8) return -EINVAL;
+    if (copy_from_user(&set, umask, 8)) return -EFAULT;
+    long r = sig_mask_begin(set);
+    if (r) return r;
   }
   int expired = cur->sleep_until != 0 && now >= cur->sleep_until;
   int ready = 0;
@@ -142,12 +152,15 @@ static long sys_ppoll(u32 ufds, u32 nfds, u32 utimeout) {
     if (ready || timeout == 0 || expired) break;
   }
   if (ready || timeout == 0 || expired) {
+    if (utimeout && timeout > 0) sig_left_write(utimeout, cur->sleep_until ? cur->sleep_until : now + timeout);
     cur->sleep_until = 0;
+    if (umask) sig_mask_end();
     if (copy_to_user(ufds, fds, nfds * sizeof fds[0])) return -EFAULT;
     return ready;
   }
   if (timeout > 0 && cur->sleep_until == 0) cur->sleep_until = now + timeout;
-  return block(timeout > 0 ? cur->sleep_until - now : -1);
+  if (timeout > 0) cur->left_uaddr = utimeout; /* an EINTR writes the time left there (kernel/signal.c) */
+  return block_nr(timeout > 0 ? cur->sleep_until - now : -1); /* as Linux: ppoll is never restarted after a handler */
 }
 static long sys_spawn(u32 upath, u32 uargv, u32 uenvp, u32 ufdmap) {
   char path[PATH_MAX];
@@ -273,10 +286,11 @@ static __attribute__((noinline)) long syscall_slow(long nr, long a, long b, long
   case SYS_pipe2: return sys_pipe2(a, b);
   case SYS_sysinfo: return sys_sysinfo(a);
   case SYS_ioctl: { struct file *fl = fd_get(a); return !fl ? -EBADF : fl->ops->ioctl ? fl->ops->ioctl(fl, b, c) : -ENOTTY; }
-  case SYS_ppoll: return sys_ppoll(a, b, c);
+  case SYS_ppoll: return sys_ppoll(a, b, c, d, e);
   case SYS_nanosleep: return sys_nanosleep(a);
   case SYS_clock_gettime: return sys_clock_gettime(a, b);
   case SYS_sched_yield: return 0;
+  case SYS_gettid: return cur->pid; /* single-thread semantics: the threads area revises it with a thread model */
   case SYS_uname: return sys_uname(a);
   case SYS_getrandom: return sys_getrandom(a, b);
   case SYS_wait4: return proc_wait(a, b, c);
@@ -314,6 +328,7 @@ static __attribute__((noinline)) long syscall_slow(long nr, long a, long b, long
   case SYS_execve: return sys_execve(a, b, c);
   case SYS_rt_sigaction: case SYS_rt_sigprocmask: case SYS_rt_sigpending: case SYS_rt_sigsuspend:
   case SYS_tgkill: case SYS_sigtake: case SYS_setitimer: case SYS_getitimer:
+  case SYS_rt_sigtimedwait: case SYS_rt_sigqueueinfo: case SYS_rt_tgsigqueueinfo: case SYS_sigaltstack: case SYS_tkill:
     return sys_signal_call(nr, a, b, c, d);
   }
   return fs_syscall(nr, a, b, c, d, e); /* file system calls: kernel/fs_sys.c */
@@ -327,6 +342,7 @@ static __attribute__((noinline)) long syscall_slow(long nr, long a, long b, long
  * line so that the clock read and its floating point stay off the hot path. */
 static __attribute__((noinline)) int slice_over(long nr) {
   if (cur->sig_kick && sig_kicked(nr)) return 1; /* a signal or a stop: kernel/signal.c */
+  if (nr == SYS_sigtake) return 0; /* a step of signal delivery is never cut: the next call is checked */
   double now = host_now();
   if (cur->alarm_at && now >= cur->alarm_at) {
     alarm_check(now);
