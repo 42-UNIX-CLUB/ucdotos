@@ -2,8 +2,8 @@
 
 What the kernel and the C library do with time, what is measured, what is still open.
 Written by the time session on 2026-12-01, on branch `feat/syscalls-time` from `main` at
-`b46a945`. Section 5 lists the choices that are the owners' to make; nothing there is
-decided.
+`b46a945`. Section 5 lists the choices that were the owners' to make; most were decided on
+2026-12-03 (section 5 says which, and what is still open).
 
 ## 1. Every call, and where it stands
 
@@ -381,3 +381,138 @@ today's epoch); or the latter, resynced to `Date.now` now and then. Cost: Node a
 - An hour that happens twice where both readings are standard time (Africa/Casablanca,
   2026-09-20 01:00): `mktime` cannot tell them apart from `tm_isdst`; glibc gets the same
   two round trips wrong.
+
+## 8. WASM-first review
+
+Asked by the owner on 2026-12-04: every part of this branch that carries a Linux mechanism
+over without adapting it to WebAssembly and the browser. For each: what it is, where, why it
+does not fit, what it costs, and what a version built for wasm from the start would look like.
+Facts only; nothing here is a recommendation, and nothing was changed or built for it. Line
+numbers are at `db24f14`. Costs marked "measured" come from section 3 or 5; the others say
+how they were worked out, or that they were not measured.
+
+The facts about the machine that the items below come back to:
+- A wasm program cannot be interrupted. Nothing happens to it between two of its system calls.
+- The only source of wake-ups is the JavaScript event loop: a `setTimeout`, a message, an input
+  event. There is no hardware timer and no interrupt.
+- WebAssembly has no clock. Every time read is a call out to JavaScript (`performance.now` or
+  `Date.now`), about 66 ns more than the cheapest system call under Node (73 against 7 ns,
+  measured).
+- Some event loops serve a steady stream of messages ahead of timers, so a `setTimeout` can
+  be starved while one process keeps yielding.
+- `double` milliseconds are native to both wasm (`f64`) and JavaScript. Using them for every
+  deadline, as this branch does, is not a carried-over mechanism and is not listed.
+
+### 8.1 Four ways to keep a deadline
+
+| | |
+|---|---|
+| What | A deadline lives in one of four places: (1) the kernel's timer list with one host `setTimeout` (`kernel/timer.c`): network, POSIX timers on wall clocks, the CPU timer kick; (2) one host `setTimeout` per parked process, set by `makeBlock` from `block(ms)`: sleeps, `ppoll`, timed reads; (3) `ITIMER_REAL`, checked lazily (8.4); (4) CPU-time timers, checked when the host reports CPU time (8.5) |
+| Where | (1) `kernel/timer.c:34-46`; (2) `boot/host.mjs:341`, `kernel/proc.c:38-54`; (3) `kernel/signal.c:231-237`; (4) `kernel/time.c:321-385` |
+| Why it does not fit | Linux has one timer subsystem (hrtimers) behind all of these, fed by a hardware interrupt. Here there is exactly one wake-up source, the event loop, but it is reached by two separate paths (the kernel's one timeout, and one timeout per parked process), and two more mechanisms are polled because neither path reaches them. Each path has its own starvation workaround (8.3) and its own encoding of "no timeout" (8.6) |
+| Cost | Each `block(ms)` with a timeout makes a `setTimeout` and a `clearTimeout` in JavaScript. Not measured on its own; the closest figure: asking the host for a new kernel timeout (one `clearTimeout` and one `setTimeout`) was the difference between 792 to 908 ns and 133 to 145 ns per `timer_settime` (measured, section 3), so roughly 650 to 760 ns per pair. The host also scans its set of sleepers at every yield (`boot/host.mjs:140`, older than this branch) |
+| Wasm-first version | One deadline structure in the kernel for every kind of wait, and one host timeout for the whole machine, set to its earliest entry. The kernel wakes parked processes itself when their deadline passes (`host_wake`), and `makeBlock` no longer takes a timeout. This is option 5.2 c; the owner decided 5.2 b (`ITIMER_REAL` onto the list) and 5.2 d (a binary heap), not c |
+
+### 8.2 The timer list is a sorted linked list
+
+| | |
+|---|---|
+| What | Every armed `struct ktimer` is on one singly linked list sorted by deadline. Insertion and removal walk it |
+| Where | `kernel/timer.c:9`, `:29-30`, `:36-44` |
+| Why it does not fit | A walk follows one pointer per node through linear memory, each a load whose address depends on the last one. The list was enough for the network's few timers; POSIX timers can put 256 per process on it |
+| Cost | Measured (section 3): `timer_settime` 133 to 145 ns with no other timer armed, 1,126 to 1,188 ns with 255 others, under Node |
+| Wasm-first version | An array-backed binary heap in one contiguous block (decided, 5.2 d): O(log n) insert and removal, no pointers, each node's place found by index arithmetic. Or, if every wait moved onto the list (8.1), a table with one slot per process (64) plus the timers, scanned in order. Neither is built; the heap's numbers will be measured when it is |
+
+### 8.3 The host fires the kernel's timer at every yield
+
+| | |
+|---|---|
+| What | Each yield through the message channel first checks whether the kernel's timer is due and fires it, the same thing the host already did for parked processes |
+| Where | `boot/host.mjs:141`, `:161`, `:196-201` (this branch); the sleepers' version `boot/host.mjs:127-140` is older |
+| Why it does not fit | It is a patch for a mechanism that assumes timers fire when due, as a hardware timer interrupt does on Linux. In the browser, Node serves up to a thousand messages before it looks at its timers again, so while one process kept running no kernel timer fired: a 5 ms timer whose signal was blocked for 100 ms of busy work had sent nothing (section 2.5). The fix keeps two clocks of "when is the next timer" in step: the kernel's `armed_for` and the host's `kdue` |
+| Cost | Measured (section 2.5): one comparison per yield, no difference on `getppid` (6.9 ns in all four combinations of kernel and host, Node; 10.5 to 12.5 against 11.5 to 12.0 ns, Chromium). It adds state to the firmware (`kdue`, `kfire`) |
+| Wasm-first version | The kernel already reads the clock at every 256th system call for its time slice (`kernel/syscall.c:310-321`, called from `:338`). It could run `timer_fire` from there when its earliest deadline has passed, and from the host's one wake-up path, so the firmware does not need to know about kernel timers. With 8.1's single host timeout, the per-yield checks for sleepers and for the kernel's timer become one check |
+
+### 8.4 `ITIMER_REAL` is checked lazily
+
+| | |
+|---|---|
+| What | `alarm` and `setitimer(ITIMER_REAL)` keep `alarm_at` in the process. It is checked at every 256th system call and whenever the process is about to block; every blocking call cuts its own timeout down to the alarm |
+| Where | `kernel/signal.c:125`, `:231-237`, `:261`; `kernel/proc.c:48-52`; `kernel/syscall.c:312-318` |
+| Why it does not fit | It is a third path for a deadline (8.1), polled because the alarm is not on the timer list. Every blocking path has to remember it. It also masked stall 2 (section 7): a process with an alarm armed never handed the host a negative timeout |
+| Cost | One `host_now()` read (about 70 ns, measured for `host_epoch`, section 5.1) in each `block_sig` and each `sig_interrupt` while an alarm is armed; nothing when none is. Not measured as a whole |
+| Wasm-first version | One `ktimer` per process that uses `alarm`, on the timer list (decided, 5.2 b). The alarm then fires for a parked process from the timer path, and the checks in `block_sig`, `sig_interrupt` and the slice go |
+
+### 8.5 CPU-time clocks and timers
+
+| | |
+|---|---|
+| What | `CLOCK_PROCESS_CPUTIME_ID`, `CLOCK_THREAD_CPUTIME_ID`, the CPU clock of any process, CPU-time POSIX timers, `ITIMER_VIRTUAL` and `ITIMER_PROF`, `clock()` in the libc |
+| Where | `kernel/time.c:41-45` (the clock), `:321-416` (the timers); `kernel/proc.c` `proc_account` (one line); `boot/host.mjs:335`, `:350`, `:389` (the host measures) |
+| Why it does not fit | WebAssembly gives no way to measure CPU time: no instruction or cycle counter, no thread CPU clock. What the host counts is wall time between resuming a process and parking it, read with `performance.now`. That includes time the browser spends elsewhere while the process is "running" (garbage collection, compiling, other tabs on the same thread) and the time in system calls. So `ITIMER_VIRTUAL` (user time only on Linux) equals `ITIMER_PROF`, and the thread clock equals the process clock. The precision is the host clock's step: 0.1 ms in Chrome, about 1 ms in Firefox. CPU-time timers can fire only when the host reports, at a park: up to one time slice (8 ms) late, and never for a process that computes without system calls |
+| Cost | With nothing armed: one comparison per park (`time_cpu_account`, `kernel/time.c:378`). With anything armed anywhere: every park scans the parked process's two interval timers and the POSIX timers of all 64 process slots (`kernel/time.c:381-383`), and every set or delete rescans all of them (`cpu_recount`, `:335-342`). Not measured |
+| Wasm-first version | The options as they stand: (i) keep the clocks and document them as "time scheduled", as now; (ii) count work instead of time, by rewriting each program at build time to bump a counter at loop heads and calls (the build already rewrites `fork` programs, `tools/wasmfork.c`); the counter's cost to the program is not known; (iii) answer the CPU clocks but refuse CPU-time timers (`EINVAL` or `ENOTSUP`), since they cannot be delivered on time. Which programs rely on CPU timers (profilers: `SIGPROF`) and how much was not studied |
+
+### 8.6 "No timeout" is a value of the timeout
+
+| | |
+|---|---|
+| What | The kernel hands the host one `double` per park: a positive value is a timeout in milliseconds, 0 means the next turn, -2 means do not wait, and any other negative value means wait for ever |
+| Where | `kernel/proc.c:38-43`, `:214-217`; `boot/host.mjs:337-341`; this branch's caller `kernel/time.c:204-208` |
+| Why it does not fit | A computed timeout that comes out slightly negative lands in the "for ever" range. That is stall 2 (section 7): the time left read a second time fell past the deadline, -0.000015 to -0.000107 ms, and the process stayed parked. Linux hands its hrtimer an absolute expiry, where a past expiry simply fires at once |
+| Cost | Measured: 8 stalls in 100 kfuzz runs under load before the fix (section 7). The fix (66560ce) reads the time left once; the encoding is unchanged, so any other caller can hit the same trap |
+| Wasm-first version | Pass an absolute deadline on the host's own clock (`performance.now`), with a separate flag or value for "no deadline" and "do not wait". A deadline already passed then means wake at once, whatever rounding produced it |
+
+### 8.7 POSIX timer signals: delivery is polled with a back-off
+
+| | |
+|---|---|
+| What | When a periodic timer expires while its last signal is still pending (blocked, or the process has not entered the kernel since) or was dropped, the kernel looks again 1, 2, 4 ... 64 ms later instead of re-arming at delivery. The overrun count is completed when the kernel notices the delivery |
+| Where | `kernel/time.c:274-319` |
+| Why it does not fit | Linux re-arms a periodic timer when its signal is dequeued, from inside the signal code. A wasm program takes a signal only when it next enters the kernel, and this branch has no hook at that moment, so the timer code learns about the delivery late and polls for it. Without the back-off, a 1 ns timer with an ignored signal made `timer_fire` run its 4,096-iteration cap on every turn (section 2.3) |
+| Cost | Measured: kfuzz seed 2 went from more than 14 minutes (stopped by hand) to 36 s with the back-off. At the 64 ms ceiling a timer nobody takes signals from still costs about 16 kernel timer callbacks a second (worked out from the ceiling, not measured), each through the list and possibly a host timeout. `timer_getoverrun` is exact; the overrun is counted up to the moment the kernel notices, not the moment of delivery |
+| Wasm-first version | Re-arm on delivery through the signals branch's dequeue hook (`sig_on_dequeue`, agreed with sys-signals, section 6): no polling. Or, for programs that do not need a signal, notification by readiness on a file descriptor (`timerfd`, the linux-only session), which fits the block and wake model directly. `SIGEV_THREAD` needs threads and answers `ENOTSUP` (`libc/src/timer.c:44`) |
+
+### 8.8 Every clock read leaves wasm
+
+| | |
+|---|---|
+| What | `clock_gettime`, `gettimeofday`, `time()` each make a system call, and the kernel calls `host_now()` or `host_epoch()` in JavaScript |
+| Where | `kernel/time.c:71-78`, `:105-114` |
+| Why it does not fit | There is no clock inside WebAssembly (5.1 E). On Linux the vDSO answers without entering the kernel |
+| Cost | Measured (section 3): 73 to 77 ns (Node) and 118 to 122 ns (Chromium) for `CLOCK_MONOTONIC`, against 7 ns for `getppid` |
+| Wasm-first version | The options with their measurements are in 5.1 (B: the libc imports the clock; C: a cached kernel value; D: the host writes the time into each program's memory). The owner decided 5.1 A (keep the system call) and F (one cheap time source inside the kernel for the kernel's own use) |
+
+### 8.9 The clock step is found by spinning
+
+| | |
+|---|---|
+| What | The first `clock_getres` on a monotonic or CPU clock reads `host_now()` in a loop until it changes, up to 20,000 times, three times over, and keeps the smallest step |
+| Where | `kernel/time.c:27-39` |
+| Why it does not fit | Linux reports a constant its clock source knows. Here the step depends on the browser and its settings (Chrome 0.1 ms, Firefox about 1 ms, finer when the page is cross-origin isolated), and the kernel cannot ask; so it measures, in a busy loop the tab cannot leave |
+| Cost | Under Node and Chrome the loop ends after a few reads (125 to 288 ns per `clock_getres` measured in steady state). The bound is 60,000 host reads, roughly 4 ms at 70 ns each (worked out, not measured) if the clock does not move at all |
+| Wasm-first version | The host, which knows what browser it runs in, passes the step at boot (one more value next to the boot time), or `clock_getres` answers a documented constant |
+
+### 8.10 Linux structures and ids kept for compatibility
+
+These are Linux interfaces kept on purpose (system call numbers and structures are Linux's
+asm-generic ones, `abi/abi.h`, and `lx` and distribution programs expect them). They are
+listed because what they describe does not exist here.
+
+| What | Where | What it does not match | Cost | Wasm-first version |
+|---|---|---|---|---|
+| Eleven clock ids mapped onto two host clocks: `BOOTTIME` = `MONOTONIC` (whether `performance.now` counts time the computer slept differs by browser; not checked), `TAI` = `REALTIME`, the `ALARM` clocks cannot wake a suspended machine and only check for root | `kernel/time.c:58-67` | the ids promise different clocks | none: a switch | fewer ids would break Linux programs; the mapping could be documented per id, as section 2.1 does |
+| `adjtimex` returns Linux's 208-byte `timex` with invented contents: synchronised, `maxerror` 1,000 us, `tolerance` 500 ppm, `tick` 10,000 | `kernel/time.c:139-160` | there is no NTP state, no tick and no frequency to tune; the browser's clock is kept by the computer | none | the same structure with the fields documented as fixed; with 5.3 d (decided) slewing would give some of them meaning |
+| Time zones read from TZif files under `/usr/share/zoneinfo` with `open` and `read`, as glibc does | `libc/src/tz.c:164-245` | the image ships no zone files (5.4) | a few system calls and heap allocations at the first `localtime`; not measured | the decided 5.4 c (a table of today's rule per zone, 16,989 bytes) needs no file; zone files keep working for `lx` and for `TZ=` |
+| POSIX timers kept per process in a linked list; finding one walks it, and `timer_create` finds the smallest free id by rescanning the list for each id tried | `kernel/time.c:255-260`, `:437-442` | up to 256 timers: up to about 65,000 comparisons for the 256th id (worked out, not measured) | not measured | an array or a bitmap of 256 per process; not specific to wasm |
+
+### 8.11 Already adapted to wasm on this branch
+
+For completeness, the parts written for the browser rather than carried over:
+- The lazy re-arm in `kernel/timer.c:17-26`: a deadline that moves later keeps the host's
+  timeout, because a call into JavaScript was most of the cost (792 to 133 ns, measured).
+- The sleep record keyed by the request's address (`kernel/time.c:164-209`), written for
+  the rule that every blocking call is re-run from the start after a wake-up.
+- Absolute realtime sleeps turned into monotonic ones at the start (`kernel/time.c:194`),
+  since nothing here can move the realtime clock under a sleeper (5.3 d would change that).
+- `SIGEV_NONE` timers never touch the list; their time left is worked out when asked.
