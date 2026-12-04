@@ -448,3 +448,223 @@ which has its own system call layer on top of this kernel.
 | memfd | emulated with a file in `/tmp` | Yes, if `lx` also needs seals or no leftovers in `/tmp`; mapping it stays `lx`'s work | Yes, once mmap exists |
 | rseq | ENOSYS (glibc carries on) | No: the area is in guest memory, and `lx` could write cpu 0 itself | No |
 | file handles | not handled | Yes, with path translation | systemd uses them for mount ids and falls back without |
+
+## 12. WASM-first review
+
+Asked for by the owner on 2026-12-04. The question for each part of this branch: is it a
+Linux mechanism carried over as it is, or was it designed for how this machine works?
+Facts only, no recommendation, and nothing below has been changed in the code. Line numbers
+are at commit `7e63d7e`.
+
+Three facts about the machine decide most of the answers:
+
+- **A blocked process is a parked JSPI stack.** Waking it means the host resumes the
+  stack, the libc retries the call, and the kernel runs the call again from the start.
+  Section 5 measured 28 to 50 us for each needless wake-up of a reader blocked in
+  `epoll_wait`. A whole `epoll_wait` that finds nothing costs 68 ns. On this machine the
+  wake-up costs about 400 to 700 times as much as the scan, so what matters is how many
+  resumes a design causes, more than how much it scans. Linux has the opposite balance: a
+  wake-up there is a cheap context switch.
+- **Kernel memory never shrinks.** It is one wasm memory, and `memory.grow` cannot be
+  undone. Linux gives pages back through the slab allocator. Here every peak is kept until
+  reload, which is why every object kind has a bound (section 4).
+- **There are no interrupts and no shared memory between processes.** Timers fire only
+  when the host's event loop reaches its timer phase. Each process has its own memory, so
+  the kernel can only reach it through the copy shim.
+
+### 12.1 Parts that carry a Linux mechanism over
+
+**1. epoll's ready list fed by wake-up callbacks.**
+- Where: `kernel/epoll.c:35-121` (links, `ep_woken`, `ep_capture`), `kernel/proc.c:32-42`
+  (`wq_add` capture, bit 0 in `wq_wake`), `kernel/kernel.h:56-61` (`POLL_WAIT`, `wq_sink`).
+- What: this is Linux's shape. Each watched file hooks its wait queues, a wake-up puts the
+  item on a ready list, and `epoll_wait` looks only at that list. The bit-0 trick and the
+  capture sink adapt it to the pid-mask queues. The goal is still Linux's goal: less
+  scanning per call.
+- Why it does not fit: scanning was never the expensive part here. With 24 descriptors
+  the design saves about 0.2 us per call (68 ns against 290 ns for ppoll). One resume
+  costs 28 to 50 us. The design does nothing to the number of resumes. A process woken by
+  a ready item still resumes, re-enters `epoll_wait` and runs `collect` again.
+- Cost, measured: 80 bytes per item, plus about 8 ns more per wake-up of a watched pipe
+  (section 5). Not measured: what share of real event-loop time goes to resumes rather
+  than to the kernel.
+- What a wasm-first version would look like: one built to cut resumes. Both sides are
+  wasm, and the kernel can write into a parked process's memory through the copy shim. So
+  at wake-up time, the kernel could write the ready events straight into the buffer the
+  parked `epoll_wait` gave and resume the process with the count as its result, with no
+  retry. Several wake-ups before the process runs again could be merged into one resume.
+  Both changes touch the block/retry contract (`host.block`, `-ERESTARTSYS`), which is
+  shared by every blocking call, not only epoll.
+
+**2. `epoll_wait` re-run from the start on every wake-up.**
+- Where: `kernel/epoll.c:317-343` (`ep_wait`), `kernel/epoll.c:301-315`
+  (`mask_begin`, `mask_end`).
+- What: this follows the kernel's general retry rule rather than a Linux design. Each run
+  checks the descriptor and the buffer again (`user_ok`), runs `collect` again, and for
+  `epoll_pwait` sets and restores the signal mask through the `rt_sigsuspend` state.
+- Why it does not fit: Linux sleeps inside the call and continues from where it slept.
+  Here, every spurious or merged wake-up repeats all of the call's set-up work.
+- Cost: not measured separately. It is part of the 28 to 50 us per wake-up above.
+- What a wasm-first version would look like: as in item 1, results delivered at wake-up
+  so the call is not re-run. Or the set-up kept between runs in the process (like
+  `sleep_until`), so a re-run only collects.
+
+**3. One host call per woken pid.**
+- Where: `kernel/proc.c:42`. The loop is older than this branch; epoll and the per-pid
+  signalfd and pidfd queues use it.
+- What: `wq_wake` calls `host_wake(pid)` once for each bit, which is one crossing into
+  JavaScript per process.
+- Why it does not fit: the queue is already a 64-bit mask. The host could take the whole
+  mask in one call.
+- Cost: in section 5, waking 32 readers on one global queue cost 910 us per signal.
+  The per-pid queues brought that to 18 us by waking fewer processes, not by making each
+  wake cheaper. The crossing itself was not measured apart from the resume.
+- What a wasm-first version would look like: `host_wake_mask(u64)`, one crossing per
+  wake-up. That is a change to `boot/host.mjs` and the kernel's imports.
+
+**4. Pointer-linked items in the kernel heap.**
+- Where: `kernel/epoll.c:37-55` (`struct epitem`, `struct eventpoll`), `kernel/epoll.c:182`
+  (`find`, a linear list), the hash tables `wtab` and `ftab` (`kernel/epoll.c:58-59`).
+- What: separately allocated items in linked lists, as in Linux (which uses a red-black
+  tree and slab caches).
+- Why it does not fit: each `kzalloc` costs an 8-byte header and rounding to 16 bytes, and
+  freed blocks stay in the kernel's heap for good. Following pointers through a wasm memory
+  costs a bounds-checked load for each hop. The machine has a small, fixed size: 64
+  processes with 64 descriptors each (NPROC, the descriptor limit).
+- Cost, measured: 80 bytes per item. `epoll_ctl MOD` takes 47 ns with 1 watched and 135 ns
+  with 56 (section 5). The bound is 16384 items, at most 1.3 MiB kept for good.
+- What a wasm-first version would look like: tables of fixed size that use the small limits.
+  For example, one slot per (process, descriptor) for each instance, in one allocation made
+  when the instance is created. The ready list would be a bitmask of descriptors (64 bits for 64
+  descriptors), and the lookup an index instead of a list walk. Memory would be known in
+  advance and never fragment. This version is tied to the 64-descriptor limit; if that
+  limit grows (Linux programs expect 1024), the tables grow with it.
+
+**5. Polling every 10 ms for files with too many queues.**
+- Where: `kernel/epoll.c:26`, `kernel/epoll.c:341`.
+- What: a file that names more than 2 wait queues is polled at each wait, and a blocked
+  `epoll_wait` wakes every 10 ms to look again.
+- Why it does not fit: each look is a full resume (item 1), 100 times a second, even when
+  nothing has changed.
+- Cost: no file in the tree names more than 2 queues today, so this path runs only in the
+  `-DEP_NLINK=1` test build. Not measured.
+- What a wasm-first version would look like: no time-based polling. Either every file is
+  limited to the inline links, or the links are grown on demand.
+
+**6. timerfd built on host timer callbacks.**
+- Where: `kernel/lnxfd.c:82-131` (`tfd_fire`, `tfd_arm`, `tfd_poll`).
+- What: like Linux's hrtimer, an armed timerfd starts a kernel timer, and its callback
+  wakes the readers. The expirations are counted lazily from the clock
+  (`kernel/lnxfd.c:89`). That part was designed for this machine: a 1 ms timer that nobody
+  reads costs one callback.
+- Why it does not fit: there are no timer interrupts. The host runs the kernel's timer
+  list only when its event loop reaches the timer phase, and a busy process delays that.
+  A blocking `read` was changed to sleep with the time left (`kernel/lnxfd.c:115-119`),
+  because sleeping processes are checked at every yield. `ppoll` and `epoll_wait` on a
+  timerfd still rely on the callback.
+- Cost, measured (section 5, `pollbench timer-spin`, 20 ms timer beside a busy process):
+  a blocking read now takes 505 ms for 25 expirations; it was 205 s. `epoll_wait` took 80 s
+  for 10 expirations, with a longest gap of 8.2 s.
+- What a wasm-first version would look like: deadlines instead of callbacks. While epoll
+  or ppoll gathers readiness, each timerfd would report its next due time, and the call
+  would block with the earliest one, as the blocking read does now. The time area's host
+  fix, which fires kernel timers at every yield, attacks the same problem from the host
+  side (section 7).
+
+**7. inotify events as separate variable-size allocations.**
+- Where: `kernel/inotify.c:44-63` (`queue`: one `kzalloc` per event, sized by its name),
+  `kernel/inotify.c:112-135` (`in_read`: two copies through the shim per event).
+- What: a linked queue of events, as Linux's fsnotify keeps them, with Linux's merging of
+  identical events in a row.
+- Why it does not fit: allocations of many sizes break up a heap that never shrinks. A
+  burst of events leaves its peak behind for good. Reading makes 2 copies per event
+  instead of one per read.
+- Cost: 32 bytes for an event without a name (section 5). The bound is 16384 events in the
+  machine, up to 5 MiB with 255-byte names. Not measured: read speed, and fragmentation
+  after bursts.
+- What a wasm-first version would look like: one ring buffer per instance, made at
+  `inotify_init1` with a fixed size. Events would be written into it already in the Linux
+  record format, so `read` becomes one or two shim copies (two when the ring wraps) and
+  memory is fixed per instance. Overflow would be reported as now (`IN_Q_OVERFLOW`).
+
+**8. Extended attributes kept in kernel memory.**
+- Where: `kernel/xattr.c:14-49` (side hash, `xnode`, `xattr`), `kernel/xattr.c:85-119`
+  (`do_set`: one `kmalloc` per attribute).
+- What: attributes are kept in memory beside the inode, like tmpfs.
+- Why it does not fit: tmpfs can give the memory back; this heap cannot. Up to 4 MiB of
+  attributes would stay in kernel memory for good, and none of it survives a reload,
+  because `kernel/store.c` does not save it (open question 1, section 8).
+- Cost, measured: 80 bytes for the first attribute of an inode, then 32 bytes each, plus
+  the name and value (section 5).
+- What a wasm-first version would look like: attributes kept where persistent file data
+  is kept, as records of the store that `boot/store.mjs` writes to IndexedDB, and read on
+  demand. Or packed into one block per inode, freed and reused with that inode, instead of
+  one allocation per attribute. Either touches the persistence area's code and its open
+  questions (`docs/PERSISTENCE.md`).
+
+**9. memfd as a sealed file with no name.**
+- Where: `kernel/lnxfd.c:361-426`.
+- What: Linux's API: a file with no name in no directory, with seals.
+- Why it does not fit: on Linux, the reason for memfd is shared memory. Two processes map
+  the same pages (`MAP_SHARED`), as Wayland buffers, sealed shared memory and JIT
+  double-mapping do. Here each process has its own wasm memory, nothing can be mapped into
+  two processes, and the kernel has no `mmap` on `main` (the memory area's work). A memfd
+  is therefore an ordinary file whose contents live in kernel memory, reached by `read` and
+  `write` through the copy shim. The `F_SEAL_WRITE` check for writable mappings
+  (`kernel/lnxfd.c:399`) has nothing to check.
+- Cost: 176 bytes empty (section 5), plus its contents in kernel memory, which never
+  shrinks. Not measured: anything that maps a memfd, since there is no mapping.
+- What a wasm-first version would look like: a memfd backed by its own wasm memory object,
+  kept by the host. The host could import that memory into each process that maps it
+  (multi-memory, as the copy shim already uses), so the processes really share it. This
+  depends on the open decision about threads and shared memory (`docs/DECISIONS.md`
+  section 3 and `docs/WORKER-PROCESSES.md`).
+
+**10. rseq as a registration with nothing behind it.**
+- Where: `kernel/lnxfd.c:431-456`, `rseqs[NPROC]` at `kernel/lnxfd.c:284-292`.
+- What: Linux's registration rules, kept so glibc's start-up succeeds. On Linux, rseq
+  exists to make per-CPU data safe when the scheduler preempts or migrates a thread.
+- Why it does not fit: here there is one CPU, and no preemption or signal can come between
+  two system calls. The mechanism has nothing to do. The kernel writes `cpu_id = 0` once.
+- Cost: 12 bytes per process slot (768 bytes in all), and two shim copies at registration.
+- What a wasm-first version would look like: either this registration with no effect, or
+  `ENOSYS`, which glibc accepts and then carries on without rseq. A real version only makes
+  sense if a thread model with parallel execution is chosen.
+
+**11. The readiness change itself (`POLL_WAIT`, `add = 2`).**
+- Where: `kernel/kernel.h:59`, nine poll methods (section 3).
+- What: a third mode for every poll method, so epoll can learn which queues a file uses.
+  It serves item 1.
+- Why it does not fit: it adds a Linux idea (subscribing to a file's queues) on top of
+  every file kind. A wasm-first design of item 1 would decide whether this is needed at all.
+- Cost, measured: no difference in getppid, pipe, ppoll or sysbench rows beyond the noise
+  of an A/A control (section 5).
+- What a wasm-first version would look like: whatever item 1 becomes. Option A in section 2
+  (epoll as a stored ppoll) needs no third mode.
+
+### 12.2 Parts that were adapted to the machine
+
+Listed so the review is complete.
+- **Wait queues per pid** for signalfd and pidfd (`kernel/lnxfd.c:214`, `kernel/lnxfd.c:282`):
+  chosen after measuring the cost of resumes (section 5).
+- **Lazy timerfd counting** (`kernel/lnxfd.c:89-96`): it costs no host callback for each
+  interval.
+- **Memory bounds** on every object kind (section 4): they exist because the heap never
+  shrinks.
+- **Batching of `collect`** (`kernel/epoll.c:263-299`): events go to the program 16 at a
+  time, one shim copy per batch.
+- **`MFD_HUGETLB` is `EINVAL`**: a wasm memory has no huge pages.
+- **pidfd generations** (`kernel/lnxfd.c:283`): pids are reused at once here, so a counter
+  per slot tells an old process from a new one.
+- **The io_uring and AIO paper** (section 10) starts from the copy shim and the absence of
+  shared pages.
+
+### 12.3 Parts with nothing specific to wasm
+
+- **eventfd** (`kernel/lnxfd.c:30-80`): a counter and two queues.
+- **signalfd** (`kernel/lnxfd.c:213-279`): it reads the pending set that the signal code
+  keeps. Its 128-byte record is Linux's ABI, and `lx` needs it as it is. Its wake-ups cost
+  what item 1 describes.
+- **File handles** (`kernel/xattr.c:217-265`): `open_by_handle_at` walks the whole tree to
+  find an inode number (`by_ino`, line 241). That is slow because there is no inode index,
+  not because of wasm.
