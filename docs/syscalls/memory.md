@@ -10,7 +10,8 @@ membarrier, and in the C library `sys/mman.h`, `posix_madvise` and `malloc`.
 Contents: 1 every call and its state, 2 what was built, 3 measured facts about wasm
 memory and prototypes, 4 decisions for the owners, 5 what the distribution goal needs from
 this area, 6 dependencies on other areas, 7 what was not tested, 8 how to repeat the
-measurements, 9 sources.
+measurements, 9 sources, 10 WASM-first review (what on this branch is a Linux mechanism
+carried over without adapting it to wasm).
 
 ## Summary for the owners
 
@@ -703,3 +704,269 @@ For 3.3 with forced collection, start `tools/run.mjs` from a small module that c
 - Chromium intent to ship multi-memory: https://groups.google.com/a/chromium.org/g/blink-dev/c/WSrXwhKeSas
 - Mozilla intent to ship multi-memory: https://groups.google.com/a/mozilla.org/g/dev-platform/c/U8Byr8LyUcg
 - Support tables: https://caniuse.com/wf-wasm-multi-memory
+
+## 10. WASM-first review
+
+The owner, 2026-12-04: the kernel and its system calls must be designed for WebAssembly
+from the start. This section lists every part of this branch that carries a Linux
+mechanism over without adapting it to wasm. Each entry gives what it is, where it is, why it
+does not fit wasm, what it costs, and what a wasm-first version could look like. Nothing
+here is fixed or chosen. The area now belongs to the colleague's memory system
+(`memory-state.md`), so these are inputs for that design. Line numbers are for commit
+6e9d306. A cost is marked as measured only where section 2 or 3 gives the method;
+everything else comes from reading the code.
+
+The facts about wasm that the entries depend on (section 3.1): a wasm memory only grows;
+an untouched page costs no resident memory; any write commits a page, a write of zeros
+included; a committed page stays until the whole memory is dropped; there are no page
+tables, no faults and no protection inside a memory; and address 0 is an ordinary
+address.
+
+### 10.1 madvise(MADV_DONTNEED) writes zeros
+
+- **Where:** `kernel/mm.c:76-79`, and `zero_range` at `kernel/mm.c:33-40`.
+- **Linux mechanism:** DONTNEED drops the page table entries, so the pages go back to the
+  system and read as zero on the next touch.
+- **Why it does not fit wasm:** there is nothing to drop. The only way to make the range
+  read as zero is to write zeros, and writing commits every untouched page in the range.
+  The call therefore does the opposite of what programs use it for: it can raise resident
+  memory and never lowers it.
+- **Cost, measured:**
+  - 1.21 to 1.31 us per 64 KiB at best (section 2, `mmtest bench`);
+  - zero-filling 32 MiB that were never touched added 32 MiB of resident memory (3.1).
+- **Cost, estimated:** a 1 GiB range is about 30 ms in one kernel entry, with no yield
+  (from the `memory.fill` rate in 3.2; not run).
+- **Wasm-first version, possible shapes:**
+  - a per-page "touched since grown" bit (D2), so untouched pages are skipped and nothing
+    new is committed;
+  - DONTNEED marks the pages reclaimable, and a migration (`pmigrate`, D4) leaves them out
+    of the new memory;
+  - `memory.discard` (3.10), where an engine has it: it releases and zeroes in one step,
+    which is the Linux meaning exactly;
+  - long ranges split across kernel entries (`-ERESTARTSYS` with progress), so one call
+    cannot hold the tab.
+
+### 10.2 Zeros come from a kernel buffer instead of memory.fill
+
+- **Where:** `static u8 zeros[65536]` at `kernel/mm.c:17`; the copy loop at
+  `kernel/mm.c:33-40`.
+- **Why it does not fit wasm:** wasm has an instruction to fill a range, `memory.fill`.
+  The kernel cannot run it on a program's memory because the copy shim offers only copy
+  in and copy out. So the kernel copies from 64 KiB of its own memory, one shim call per
+  64 KiB.
+- **Cost:**
+  - 64 KiB of kernel memory;
+  - 16 shim calls per MiB.
+  - At 64 KiB, DONTNEED (copy) took 1.21 to 1.31 us and one `memory.fill` took 1.2 us
+    (3.2), so no difference showed at that size. Larger sizes were not compared.
+  - The code comment says reading the buffer costs the browser nothing because the
+    buffer is never written. That was not measured.
+- **Wasm-first version:** a fill function in the per-process shim (the same change D1 B
+  already lists for growing memory), so a range is zeroed with one `memory.fill` on the
+  program's own memory.
+
+### 10.3 MADV_FREE does nothing
+
+- **Where:** `kernel/mm.c:45`; comment at `kernel/mm.c:74-75`.
+- **Linux mechanism:** FREE lets the kernel reclaim the pages lazily, under memory
+  pressure.
+- **Why it does not fit wasm:** doing nothing is a correct FREE (the old contents may
+  stay), but it reclaims nothing ever. FREE is the advice that best matches what wasm can
+  actually do: reclaim later, at a moment the system picks.
+- **Cost:** one system call, 7 to 16 ns (3.7). The memory that is not reclaimed was not
+  measured.
+- **Wasm-first version:** record the range as reclaimable (needs the page map of D1 B or
+  D2). A later trim or migration (D4) leaves it out, or `memory.discard` releases it
+  where an engine has it.
+
+### 10.4 Hints for Linux features that wasm does not have are accepted
+
+- **Where:** `kernel/mm.c:44-53`.
+- **The advice values:**
+  - RANDOM, SEQUENTIAL, WILLNEED: page cache readahead;
+  - COLD, PAGEOUT: swap;
+  - MERGEABLE, UNMERGEABLE: KSM;
+  - HUGEPAGE, NOHUGEPAGE, COLLAPSE: transparent huge pages;
+  - DONTDUMP, DODUMP: core dumps;
+  - POPULATE_READ, POPULATE_WRITE: fault pages in ahead of time.
+- **Why it does not fit wasm:** none of these mechanisms exists. Success is reported for
+  all of them; for KSM and huge pages that is an assumption (the comment at
+  `kernel/mm.c:47-49`), since a Linux kernel without the feature answers EINVAL.
+  POPULATE is the only one whose promise holds on wasm: every page inside a memory can be
+  used without a fault.
+- **Cost:** one system call each, 7 to 16 ns (3.7), for no effect.
+- **Wasm-first version, possible shapes:**
+  - give some of them a wasm meaning:
+    - WILLNEED could start loading file data under D5;
+    - PAGEOUT or COLD could mark pages as candidates for leaving out at a migration (D4);
+    - POPULATE_WRITE could commit pages on purpose, to move the cost out of a time-critical
+      part;
+  - refuse the rest with EINVAL, as a kernel without the feature does;
+  - answer them in the C library without a system call.
+
+### 10.5 MADV_DONTFORK is accepted, but fork still copies the range
+
+- **Where:** `kernel/mm.c:46`, for DONTFORK, DOFORK and KEEPONFORK. WIPEONFORK is refused
+  at `kernel/mm.c:56-61`.
+- **Linux mechanism:** after DONTFORK, the child has no mapping at that address.
+- **Why it does not fit wasm:** the clone primitive (`boot/host.mjs`, `kernel/fork.c`)
+  copies the whole memory with one `memory.copy`. So DONTFORK returns 0 while the child
+  still gets the range: success is reported for something that does not happen.
+- **Cost, measured:** fork copies everything. For 256 MiB with 8 MiB used, that is 24 to
+  75 ms and 256 MiB in the child, against 1.2 to 4.1 ms for the live part only (3.4).
+- **Wasm-first version:** pclone takes a list of ranges to copy (D9 B). DONTFORK and
+  WIPEONFORK then become entries left out of the list, or zeroed in it, so both advice
+  values gain a real effect and fork gets cheaper.
+
+### 10.6 mincore says every page is resident
+
+- **Where:** `kernel/mm.c:83-102`.
+- **Linux mechanism:** mincore reports which pages are in RAM, as opposed to never faulted
+  in or swapped out.
+- **Why it does not fit wasm:** in wasm the real answer differs. An untouched page is not
+  resident (3.1), but the kernel cannot see which pages the engine has committed, so it
+  reports every page as resident. What the answer actually means here is "can be used
+  without waiting". A program that uses mincore to estimate its footprint, or to find
+  pages it never touched, gets a wrong picture.
+- **Cost:** one copy per 256 pages of vector. Not measured on its own.
+- **Wasm-first version:** answer from a "touched since grown" map (D2). Under 3.1 that map
+  matches resident memory exactly, as long as only the kernel and the C library grow
+  memory. Alternatively, keep the current answer and document its meaning.
+
+### 10.7 The mlock family only checks its arguments
+
+- **Where:** `lock_range` at `kernel/mm.c:115-123`, `sys_mlockall` at `kernel/mm.c:125-128`,
+  and the dispatch at `kernel/mm.c:145-148`.
+- **Linux mechanism:** mlock keeps pages out of swap. It is also counted against
+  RLIMIT_MEMLOCK.
+- **Why it does not fit wasm:** there is no swap. A browser can drop a whole tab, but
+  never single pages, so there is nothing to pin. The call is a system call that checks
+  its arguments and returns 0. MCL_FUTURE and MLOCK_ONFAULT change nothing, and
+  RLIMIT_MEMLOCK is not counted.
+- **Cost, measured:** 15.7 to 18.6 ns per call (section 2).
+- **Wasm-first version, possible shapes:**
+  - give it the one meaning wasm can use: these pages must not be moved, left out or
+    released by a trim, migration or discard (D4);
+  - if it stays without a meaning, answer it in the C library with no system call;
+  - count RLIMIT_MEMLOCK once the processes area has limits.
+
+### 10.8 msync has nothing to write back
+
+- **Where:** `kernel/mm.c:104-113`.
+- **Linux mechanism:** msync writes the dirty pages of a file mapping back to the file. The
+  kernel finds them through the dirty bits in the page tables.
+- **Why it does not fit wasm:** there are no file mappings yet, so returning 0 is correct
+  today. Under D5 or D6 B, though, there is no dirty bit to tell which pages changed. A
+  write-back would have to copy the whole range, compare it against a saved copy, or
+  check every store (the same kind of check as D7 B).
+- **Cost:** one system call today. Write-back was not measured. The copy rate in 3.11
+  (0.09 to 0.25 ms per MiB into touched memory) is the nearest figure.
+- **Wasm-first version:** decided together with D5 and D6. In the IPC agreement (D6 C),
+  the copy happens at process switches instead of at msync.
+
+### 10.9 membarrier assumes one CPU at a time
+
+- **Where:** `kernel/mm.c:130-138`.
+- **Linux mechanism:** an interrupt to every CPU running a thread of the process, so all
+  of them pass a barrier.
+- **Why it does not fit wasm:** with one thread, and processes running one at a time, the
+  answer is correct. Under the threads area's Worker model (W), threads run at the same
+  time in separate Workers. A Worker cannot be interrupted, and wasm has `atomic.fence`
+  but no way to make another Worker run one, so GLOBAL returning 0 at once would then be
+  wrong.
+- **Cost:** one system call.
+- **Wasm-first version:** keep the current answer under green threads (G). Under W, the
+  barrier could complete when every Worker of the group has passed its next system call
+  or a fence (an epoch counter in shared memory), which means waiting.
+
+### 10.10 A 64 KiB page exposed through interfaces designed around 4 KiB
+
+- **Where:**
+  - `MM_PAGE` at `kernel/mm.c:13`, used by every alignment check in the file;
+  - `getpagesize` and `sysconf(_SC_PAGESIZE)` at `libc/src/posix.c:77` and `:84`
+    (on `main`, not changed by this branch).
+- **Why it does not fit wasm:** the Linux calls take a page-aligned address and count in
+  pages, and software built for x86 assumes 4096 bytes. Here the reported page is the
+  wasm grow unit, so:
+  - a 4 KiB-aligned `madvise` or `msync` start gets EINVAL where Linux succeeds;
+  - a program that sizes the mincore vector with a hard-coded 4096 receives 1 byte per
+    64 KiB, and reads its remaining bytes as left over;
+  - the sysparity cases had to use 64 KiB multiples to compare at all.
+- **Fit:** Linux itself runs with 64 KiB pages on some arm64 and ppc64le configurations,
+  so portable software already handles a page that is not 4096 bytes.
+- **Cost:** the share of distribution software that hard-codes 4096 was not surveyed.
+- **Wasm-first version:** D3. Possible shapes:
+  - keep 64 KiB everywhere;
+  - report 4 KiB and keep a finer map below the grow unit;
+  - take 4 KiB-aligned arguments while booking in 64 KiB.
+
+### 10.11 Address 0 counts as mapped
+
+- **Where:** `mapped` and `mapped_prefix` at `kernel/mm.c:20-28`, used by every call in the
+  file.
+- **Linux mechanism:** the lowest pages are never mapped (`mmap_min_addr`), so a range
+  starting at 0 gives ENOMEM.
+- **Why it does not fit wasm:** address 0 is an ordinary wasm address. Programs are linked
+  with `--stack-first` (Makefile, ULDFLAGS), so the first 1 MiB is the stack.
+  - From reading the code (not run): `madvise(0, 65536, MADV_DONTNEED)` returns 0 and
+    zeroes the deepest 64 KiB of the stack, where Linux gives ENOMEM.
+  - The kernel's own `user_ok` (`kernel/proc.c:8-11`) refuses address 0, so the two
+    checks disagree.
+- **Cost:** a call that Linux refuses changes memory here. No program is known to do this.
+- **Wasm-first version:** a layout where the low addresses are reserved and refused (D2),
+  or memory calls that check through `user_ok`.
+
+### 10.12 The whole memory counts as one mapping
+
+- **Where:** the model at `kernel/mm.c:4-7`.
+- **Linux mechanism:** an address space with holes, separate regions and a protection for
+  each region.
+- **Why it does not fit wasm:** a wasm memory is one range from 0 to its size, with no
+  holes and no protection. Every answer in the file follows from treating it as one
+  private anonymous mapping. Without D1, that is all the kernel can know.
+- **Cost:** no gap from Linux shows for programs that only use the memory they were
+  given. Programs that expect holes, or `mprotect` (D7), see a difference.
+- **Wasm-first version:** D1 and D2 decide what the map is. The point here is only that
+  every answer above is relative to this model.
+
+### 10.13 The C library makes a system call for each call
+
+- **Where:** `libc/src/mman.c:6-13`.
+- **Why it does not fit wasm:** every wrapper enters the kernel, including mlock, munlock,
+  mlockall and munlockall, which keep no state in the kernel. On wasm a system call is
+  cheap but not free.
+- **Cost, measured:** 7.3 ns for a bare round trip, 15.7 to 18.6 ns for mlock (3.7 and
+  section 2).
+- **Fits Linux semantics:** `posix_madvise` ignoring POSIX_MADV_DONTNEED
+  (`libc/src/mman.c:15-23`) matches glibc and has no cost on wasm.
+- **Wasm-first version:**
+  - answer the stateless calls in the C library, after the same argument checks;
+  - or keep the system call, because the Linux signature at the system call level is
+    what programs that call `syscall()` directly need (Go's runtime, for example).
+
+### 10.14 The prototypes under tools/bench
+
+- **`tools/bench/malloc/malloc-bins.c`:**
+  - It grows memory with `memory.grow` directly (`:49`), which is wasm-first already: no
+    `brk`. It never gives memory back (no trim; a freed block stays committed, 3.1).
+  - Its `calloc` (`:99-104`) writes zeros over memory just grown, which is already zero.
+    That commits pages that were never touched, the same cost as 10.1. A wasm-first
+    `calloc` would skip the memset for memory taken straight from `memory.grow`.
+  - Its chunk layout follows dlmalloc, a design made for `brk` and `mmap`.
+- **`tools/bench/vmalloc/vmbench.c`:**
+  - The default page is 4096 bytes and the simulated space is 1 GiB of 4 KiB pages
+    (`:22-24`), which is the Linux picture; 65536 has to be passed as an argument (both
+    were run, 3.8).
+  - It measures bookkeeping only. It has no "touched since grown" bit, and no cost for the
+    grow-only rule beyond the high-water mark. So waste counted as "fragmentation" stands
+    for address space here, not resident memory.
+  - Buddy's rounding to a power of two is a Linux page-allocator design. In wasm the
+    rounding raises the high-water mark, which never comes down.
+- **`tools/bench/vmalloc/fcopy.c`:** measures `pread` into program memory, the only option
+  available today. Data in a memory of its own (multi-memory) would be closer to wasm, but
+  C cannot address a second memory (3.10).
+- **`tools/bench/wasm-memory.mjs`:** measures wasm memories themselves. Nothing in it comes
+  from Linux.
+- **Reviewed, nothing to list:** the tests (`bin/mmtest.c`, the `mm` mode in `bin/kfuzz.c`)
+  check the Linux behaviours above. They are correct for that purpose and would follow any
+  change made to the calls.
