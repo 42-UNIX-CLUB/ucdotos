@@ -180,8 +180,15 @@ on our own process CPU clock, and `timer_settime` with no new value).
 **Stability.** `make test` (now with timetest) all green: ktest 344/0 and 62/0, libctest 335/0,
 uconftest 66/0, timetest 116/0, sh-tests 250/0, audio 37/0, nettest 89/0, routertest 24/0,
 platform-local 27/0. kfuzz (20,000 calls, 4 workers) seeds 1 to 6 PASS with heap difference 0,
-and `regress` PASS; seeds 9 to 14 PASS. Some runs end with no verdict: see section 7, a bug
-that is older than this branch.
+and `regress` PASS; seeds 9 to 14 PASS. Some runs ended with no verdict: see section 7, one
+cause older than this branch, one in it (fixed in 66560ce).
+
+**After the sleep fix** (66560ce, 2026-12-04, fresh build): `make test` all green with the same
+counts, and `kfuzz regress` 7 of 7 with heap difference 0. kfuzz on a private copy with the
+files branch's three-line hangup fix added, seeds 5, 7 and 8, 20,000 calls, 4 workers, 10 runs
+each, six busy loops (load 4.8 to 11.3): 0 runs without a verdict in 30. All 30 fuzzed cleanly
+(heap difference 0, no names left behind); in one (seed 5, load 10.9) the ktest that follows
+failed one check, see section 7.
 
 ## 4. What the "run any distro in the browser" goal needs from this area
 
@@ -361,6 +368,14 @@ today's epoch); or the latter, resynced to `Date.now` now and then. Cost: Node a
      in 60 (Fisher's exact test, one-sided, p about 0.02).
      No fast regression check: the race hits about once in 15,000 sleeps under load, and an
      armed `alarm()` masks it (the alarm replaces the bad timeout).
+     With both fixes (a private copy of 66560ce plus the hangup fix, same seeds, six busy
+     loops, load 4.8 to 11.3): 0 runs without a verdict in 30. The real merge of the files and
+     time branches has not been fuzzed.
+- Once, after a kfuzz run at load 10.9, ktest's "a spinning process is preempted" failed: the
+  parent woke on time (100.6 ms, limit 150), but the spinning child had not made more than
+  1,000 calls. ktest alone, 30 runs on 66560ce and 30 on its base b46a945, alternating, under
+  six busy loops (load 2.2 to 9.6): 0 failures on both sides. Not explained; it may need the
+  state a fuzz run leaves behind, or more load.
 - Once in about 55 runs, before the sleep-time fixes, "an interrupted absolute sleep" failed
   and did not come back in 40 more runs; it prints its values if it happens again.
 - An hour that happens twice where both readings are standard time (Africa/Casablanca,
