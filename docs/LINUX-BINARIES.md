@@ -338,7 +338,7 @@ What the numbers say:
 
 How to repeat: `sh bin/lx/tests/bench.sh OUTDIR 3` natively (OUTDIR with `bench-native`
 and `bench-rv`); in UC.OS add `bench-rv` to the image (`tests/mkimage.sh`) and run
-`node tools/run.mjs --build=B --init=/bin/lx --args="[--dispatch=tail] /lx/bench KERNEL 3"`.
+`node tools/run.mjs --build=B/test --init=/bin/lx --args="[--dispatch=tail] /lx/bench KERNEL 3"`.
 
 ## 6. Memory
 

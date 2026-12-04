@@ -55,10 +55,11 @@ require browser storage.
 ## Tests
 
 ```sh
-node tools/run.mjs --init=/bin/ktest                    # kernel
-node tools/run.mjs --init=/bin/libctest                 # C library
-node tools/run.mjs --init=/bin/sh --input='sh /usr/share/tests/sh-tests.sh\nexit\n'   # shell and tools
-node tools/shot.mjs --script=tools/tests/desktop.mjs    # boots the desktop headless, writes screenshots
+make test-image                                         # build/test: the system image plus the tests
+node tools/run.mjs --build=build/test --init=/bin/ktest                    # kernel
+node tools/run.mjs --build=build/test --init=/bin/libctest                 # C library
+node tools/run.mjs --build=build/test --init=/bin/sh --input='sh /usr/share/tests/sh-tests.sh\nexit\n'   # shell and tools
+node tools/shot.mjs --build=build/test --script=tools/tests/desktop.mjs    # boots the desktop headless, writes screenshots
 ```
 
 ## Layout

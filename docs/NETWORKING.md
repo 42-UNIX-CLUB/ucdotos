@@ -106,11 +106,12 @@ Checked automatically, in `make test`:
   502 with its explanation; a chunked request body giving 501; port 22 refused; and
   that routerd stayed idle between requests (29 ms of CPU in the whole run).
 
-The same suites are in the image as `~/net-tests.sh`: it stops the router, runs
-`nettest` and `routertest`, and starts the router again. `routertest` needs the host in
-test mode, so in a browser tab it says it was skipped; `nettest` runs anywhere. Checked:
-in headless Chromium, `nettest` 89 of 89 and routertest skipped; under Node with the test
-server (`node tools/tests/router-http.mjs --build=B --home-script`), 89 and 24 of 24.
+The same suites are in the test image (not the system image) as `~/net-tests.sh`: it stops
+the router, runs `nettest` and `routertest`, and starts the router again. `routertest`
+needs the host in test mode, so in a browser tab it says it was skipped; `nettest` runs
+anywhere. Checked: in headless Chromium, `nettest` 89 of 89 and routertest skipped; under
+Node with the test server (`node tools/tests/router-http.mjs --build=B/test
+--home-script`), 89 and 24 of 24.
 
 What the test mode does not cover: the browser's own refusals (cross-origin, mixed
 content), the upgrade from http to https, and DNS over HTTPS. Those were checked by hand: under Node, `nc` to example.com:80 returns its real page and

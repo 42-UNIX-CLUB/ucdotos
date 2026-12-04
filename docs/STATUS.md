@@ -5,9 +5,9 @@ update it whenever you finish, break or start something.
 
 ## 1. What works today
 
-One image (`make B=... dist`, 136 programs in `/bin`, 13 of them small starters for alias
-names; 12.9 MB of which 5.8 MB is fonts; 5.3 MB as the `initrd.tar.gz` the page loads when
-it is there) boots
+The system image (`make B=... dist`, 121 programs in `/bin`, 13 of them small starters for
+alias names, no test programs or test files; 11.5 MB of which 5.8 MB is fonts; 4.9 MB as the
+`initrd.tar.gz` the page loads when it is there) boots
 in Chromium to a tiling desktop.
 
 | Area | State | Evidence |
@@ -100,7 +100,7 @@ Committed: one commit on `main` (the first), pushed by an owner. Everything afte
 | make: Ctrl-C | the kernel kills make together with its recipe, so a half-written target is not deleted (GNU Make deletes it; our native build does too). Untested in a real terminal. |
 | Program arguments are capped at 64 KiB | `spawn` copies argv and the environment together into one 64 KiB buffer and fails with `E2BIG` beyond it (`sys_spawn` in `kernel/syscall.c`). Large makefile command lines and long environments can hit it. |
 | make: not GNU-identical | `-p` prints a simpler database; `-d` prints nothing extra; no jobserver (sub-makes given -jN run their own N jobs); no `load` or `guile`; `$(wildcard)` sorts in byte order (GNU Make sorts by locale outside LC_ALL=C). |
-| Shell, for makefiles | `rootfs/usr/share/tests/make/shell-survey.sh` checks 63 shell constructs that makefile recipes use: all 63 pass inside UC.OS (2026-11-26, with the POSIX shell and the core tools' `tr`). |
+| Shell, for makefiles | `rootfs-test/usr/share/tests/make/shell-survey.sh` checks 63 shell constructs that makefile recipes use: all 63 pass inside UC.OS (2026-11-26, with the POSIX shell and the core tools' `tr`). |
 | A process killed while waiting for a remote file leaves a mark | The next process that gets the same pid receives one wrong `EIO` from that file; opening it again works. |
 | tar and the package tools: one real-package test not re-run | The kernel has symbolic and hard links, mode bits, owners, times and long names, so the causes of the earlier limits are gone (hard links extracted as copies, skipped symbolic links, files left at mode 0600, times set to now, names over 63 bytes refused). Re-run on the final `main` (2026-11-27): `arc-tests.sh` 51 of 51 as root and as the desktop user; the package tests in the OS 49 of 49; `os-debs.sh` with seven real packages (Debian hello, zlib1g, busybox-static, coreutils; Ubuntu hello, busybox-static, coreutils), all identical to the host's GNU tar; `os-signed.sh` (next row). Not re-run: `os-real.sh`, which is not yet updated for riscv64. |
 | Dynamically linked Debian programs: one tested | Their interpreter is reached through `/lib -> usr/lib`, a symbolic link from `base-files`, which the kernel can now create. Tested with this layer (2026-11-27, `libpkg/tests/os-signed.sh`, 16 of 16): GNU hello from Debian trixie riscv64, installed by apt from the real signed archive with 13 other packages, runs through `lx`, prints "Hello, world!" and exits 0. One program, as root, under Node. Not tested: other dynamically linked programs, the desktop user, a browser. |

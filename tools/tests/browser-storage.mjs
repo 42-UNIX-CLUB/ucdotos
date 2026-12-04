@@ -2,7 +2,7 @@
 // Browser storage as a disk, in Chromium: what navigator.storage.estimate() reports and how
 // it moves, the same figures inside UC.OS (/proc/ucos-store, stat -f /), persist(), and a
 // full store under a quota made small with the DevTools call Storage.overrideQuotaForOrigin.
-// Each phase is one boot that runs rootfs/usr/share/tests/store-browser.sh as init, so its
+// Each phase is one boot that runs rootfs-test/usr/share/tests/store-browser.sh as init, so its
 // output reaches the page's console; a tab closes before the next opens (one tab at a time).
 //   node tools/browser.mjs --build=B --query='scale=1&reset' --script=tools/tests/browser-storage.mjs
 let checks = 0, failed = 0;

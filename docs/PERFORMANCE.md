@@ -15,7 +15,10 @@ Sizes in this file were measured on the tree of the performance pass itself (com
 e733652 plus its changes). The kernel hardening merged since (`ddff3da`) made the kernel
 and the image larger: on `ddff3da` plus this pass, `kernel.wasm` is 42,144 bytes,
 `initrd.tar` 7,813,120 bytes and `initrd.tar.gz` 3,778,902 bytes (measured 2026-11-26 from
-`make B=... dist`). The speed figures were not re-measured on that tree.
+`make B=... dist`). The speed figures were not re-measured on that tree. Since decision 43
+(2026-12-03) test programs and test files are only in the test image: the system image on
+`main` 28d5f5c with that change is `initrd.tar` 11,479,040 bytes and `initrd.tar.gz`
+4,937,659 (12,943,360 and 5,286,536 before), measured by the change's author.
 
 ## 1. System calls
 

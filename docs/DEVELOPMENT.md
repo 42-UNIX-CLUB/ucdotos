@@ -21,9 +21,22 @@ No Emscripten, no wasi-sdk, no npm packages.
 make B=build-NAME                    # everything
 make B=build-NAME PROGS="sh ls cat"  # put only these programs in the image
 make B=build-NAME dist               # also assemble build-NAME/dist for a web server
+make B=build-NAME test-image         # build-NAME/test: the test image (below)
+make B=build-NAME test-dist          # build-NAME/test/dist, the test image for a web server
 make B=build-NAME WADS=DIR           # take Doom's data files from DIR (default bin/doom/wads)
 ```
 
+- **Two images** (decision 43). The system image (`make`, `make dist`) holds no test,
+  benchmark or fuzz program and no test file. The test image is `B/test`, a build
+  directory of its own (`kernel.wasm`, `initrd.tar`, `files/`, and `dist/` after
+  `test-dist`): the system image plus the programs in the Makefile's `TEST_PROGS`
+  (arenatest audiotest clonetest forktest fsbench kbench kfuzz ktest libctest nettest
+  persisttest progbench routertest sysbench ubench uconftest) and the files under
+  `rootfs-test/`, which land at the same paths in the image (`/usr/share/tests/`,
+  `~/net-tests.sh`). The remote test files (for `ktest` and `arenatest`) are only in the
+  test image's list. `bin/test`, the shell's `test` command, is a tool and stays in the
+  system image. A new test program goes into `TEST_PROGS`, a new test file under
+  `rootfs-test/`. Sizes quoted for UC.OS are the system image's.
 - **Always pass your own `B=`.** The default is `build/`. Build directories are
   git-ignored. Each person and each agent uses a distinct one so that parallel builds
   cannot corrupt each other.
@@ -84,14 +97,16 @@ To add a file to the image, put it under `rootfs/` at the path it should have.
 
 ## 3. Running
 
-Three runners, all in `tools/`. All take `--build=build-NAME`.
+Three runners, all in `tools/`. All take `--build=build-NAME` for the system image or
+`--build=build-NAME/test` for the test image; test programs and test files are only in the
+latter.
 
 **`run.mjs`: console only.** The program's stdin/stdout/stderr are `/dev/console`.
 
 ```sh
-node tools/run.mjs --build=B --init=/bin/ktest
+node tools/run.mjs --build=B/test --init=/bin/ktest
 node tools/run.mjs --build=B --init=/bin/sh --input='echo hi | cat\nexit\n'
-node tools/run.mjs --build=B --init=/bin/sysbench --args="--json"
+node tools/run.mjs --build=B/test --init=/bin/sysbench --args="--json"
 ```
 
 `--input` types text and then sends end-of-file (the console buffer holds 1024 bytes, so
@@ -116,7 +131,7 @@ prints its visible text there, which is how scripts assert on what a terminal sh
 
 **`browser.mjs`: real Chromium.** Serves `B/dist` itself, launches headless Chromium and
 drives it through the DevTools protocol with real key and mouse events. Same script API
-plus `t.eval('js')`. Run `make B=... dist` first.
+plus `t.eval('js')`. Run `make B=... dist` first (`make B=... test-dist` for `--build=B/test`).
 
 ```sh
 node tools/browser.mjs --build=B --script=tools/tests/browser-desktop.mjs
@@ -132,31 +147,33 @@ parameters: `?scale=1` (one framebuffer pixel per CSS pixel), `?cmdline=init=/bi
 
 ## 4. Tests
 
-Run the system suites before you say something works: `make B=build-NAME test` runs the
-first ten and fails if any check fails. Counts as of 2026-12-01.
+Run the system suites before you say something works: `make B=build-NAME test` builds the
+test image and runs the first ten in it, and fails if any check fails. Every command here
+runs on the test image, `--build=B/test`. Counts as of 2026-12-01.
 
 | Suite | Command | Passes at |
 |---|---|---|
-| kernel | `node tools/run.mjs --build=B --init=/bin/ktest` | `ktest: 358 checks, 0 failed` |
-| kernel, in a session entitled to administration | `node tools/run.mjs --build=B --init=/bin/ktest --args=users --admin` | `ktest: 61 checks, 0 failed` |
-| C library | `node tools/run.mjs --build=B --init=/bin/libctest` | `libctest: 335 checks, 0 failed` |
-| shell and tools | `node tools/run.mjs --build=B --init=/bin/sh --input='sh /usr/share/tests/sh-tests.sh\nexit\n'` | `sh-tests: 253 checks, 253 passed, 0 failed` |
-| .uconf parser | `node tools/run.mjs --build=B --init=/bin/uconftest` (part of `make test`); natively: `cc -Ilibuconf bin/uconftest.c libuconf/uconf.c` | `uconftest: 66 checks, 0 failed` |
-| sound | `node tools/tests/audio.mjs --build=B` | `audiotest: 37 checks, 0 failed` |
-| network | `node tools/run.mjs --build=B --init=/bin/nettest` | `nettest: 89 checks, 0 failed` |
-| router (HTTP path, offline) | `node tools/tests/router-http.mjs --build=B` | `routertest: 24 checks, 0 failed` |
-| platform link (offline) | `node tools/tests/platform-local.mjs --build=B` | `platform-local: 27 checks, 0 failed`: a stand-in platform in Node (proxy, relay token, a Wisp relay with a credit of 4) |
-| large files | `node tools/run.mjs --build=B --init=/bin/arenatest` | `arenatest: 49 checks, 0 failed` with arenas on, 45 with `UCOS_ARENA=0`; `arenatest cap`, run by hand with a small cap (`UCOS_ARENA`), checks what happens when no arena has room |
-| desktop | `node tools/shot.mjs --build=B --script=tools/tests/desktop.mjs` | six screenshots; look at them |
-| browser | `node tools/browser.mjs --build=B --script=tools/tests/browser-desktop.mjs` | four screenshots; look at them |
+| kernel | `node tools/run.mjs --build=B/test --init=/bin/ktest` | `ktest: 358 checks, 0 failed` |
+| kernel, in a session entitled to administration | `node tools/run.mjs --build=B/test --init=/bin/ktest --args=users --admin` | `ktest: 61 checks, 0 failed` |
+| C library | `node tools/run.mjs --build=B/test --init=/bin/libctest` | `libctest: 335 checks, 0 failed` |
+| shell and tools | `node tools/run.mjs --build=B/test --init=/bin/sh --input='sh /usr/share/tests/sh-tests.sh\nexit\n'` | `sh-tests: 253 checks, 253 passed, 0 failed` |
+| .uconf parser | `node tools/run.mjs --build=B/test --init=/bin/uconftest` (part of `make test`); natively: `cc -Ilibuconf bin/uconftest.c libuconf/uconf.c` | `uconftest: 66 checks, 0 failed` |
+| sound | `node tools/tests/audio.mjs --build=B/test` | `audiotest: 37 checks, 0 failed` |
+| network | `node tools/run.mjs --build=B/test --init=/bin/nettest` | `nettest: 89 checks, 0 failed` |
+| router (HTTP path, offline) | `node tools/tests/router-http.mjs --build=B/test` | `routertest: 24 checks, 0 failed` |
+| platform link (offline) | `node tools/tests/platform-local.mjs --build=B/test` | `platform-local: 27 checks, 0 failed`: a stand-in platform in Node (proxy, relay token, a Wisp relay with a credit of 4) |
+| large files | `node tools/run.mjs --build=B/test --init=/bin/arenatest` | `arenatest: 49 checks, 0 failed` with arenas on, 45 with `UCOS_ARENA=0`; `arenatest cap`, run by hand with a small cap (`UCOS_ARENA`), checks what happens when no arena has room |
+| desktop | `node tools/shot.mjs --build=B/test --script=tools/tests/desktop.mjs` | six screenshots; look at them |
+| browser | `node tools/browser.mjs --build=B/test --script=tools/tests/browser-desktop.mjs` | four screenshots; look at them |
 
-The network and router suites are also in the image as `~/net-tests.sh` (see NETWORKING.md);
-`node tools/tests/router-http.mjs --build=B --home-script` runs that script with the test server.
+The network and router suites are also in the test image as `~/net-tests.sh` (see
+NETWORKING.md); `node tools/tests/router-http.mjs --build=B/test --home-script` runs that
+script with the test server.
 
 Component suites:
 
 | Component | Where | How | Last reported |
-| kernel fuzzer | `bin/kfuzz.c` | `node tools/run.mjs --build=B --init=/bin/kfuzz --args="regress"` replays the kept seeds, then runs ktest; `--args="SEED CALLS"` for a new seed | 7 kept seeds pass; one unexplained trap on seed 306, not reproduced |
+| kernel fuzzer | `bin/kfuzz.c` | `node tools/run.mjs --build=B/test --init=/bin/kfuzz --args="regress"` replays the kept seeds, then runs ktest; `--args="SEED CALLS"` for a new seed | 7 kept seeds pass; one unexplained trap on seed 306, not reproduced |
 |---|---|---|---|
 | terminal parser | `bin/term/tests/test_vt.c`, `fuzz_vt.c` | native, `bin/term/tests/run_tests.sh` | 315 checks; 30 MB fuzz clean |
 | terminal vs reference | `bin/term/tests/conformance.py` | native, needs `pyte` in a venv | 0 cell differences |
@@ -172,20 +189,20 @@ Component suites:
 | shell line editor | `bin/sh/test/le_test.c` | native: `cc bin/sh/test/le_test.c bin/sh/lineedit.c` | 42 checks |
 | core tools | `tools/tests/coretools/` | native, against the host's tools: `node tools/tests/coretools/run.mjs [TOOL...]` (`--regen` rewrites expectations from the host, `--emit-os` writes the in-OS script); in the OS: `sh /usr/share/tests/coretools.sh [-v] [TOOL...]`; fuzzing: `node tools/tests/coretools/fuzz.mjs sed\|diff SECONDS` and `tools/tests/coretools/fuzzre.c`. On this machine the host's grep is ugrep and its find is bfs, not GNU | 19,072 native (2026-11-26), 1,751 in the OS (2026-11-29; cases marked `@noos` run natively only) |
 | interactive shell in the desktop | `bin/sh/test/interactive.mjs`, `welcome.mjs` | `shot.mjs` | 33 + 2 checks |
-| shell conformance | `tools/tests/sh-posix.cases` (edit these), `rootfs/usr/share/tests/sh-posix.sh` (generated) | `node tools/tests/sh-posix.mjs --build=B` runs the cases in UC.OS in chunks of 60 and exits 1 on a failure; `--gen` regenerates the expected values with a host shell (set `TMPDIR` to a `build-*` directory: `/tmp` is a RAM disk here), `--host` runs them on the host; in the OS by hand: `sh /usr/share/tests/sh-posix.sh [FROM [TO]]` | 871 of 871 with users (12 SIGPIPE cases added); 859 of 859 with the file system layer alone |
+| shell conformance | `tools/tests/sh-posix.cases` (edit these), `rootfs-test/usr/share/tests/sh-posix.sh` (generated) | `node tools/tests/sh-posix.mjs --build=B/test` runs the cases in UC.OS in chunks of 60 and exits 1 on a failure; `--gen` regenerates the expected values with a host shell (set `TMPDIR` to a `build-*` directory: `/tmp` is a RAM disk here), `--host` runs them on the host; in the OS by hand: `sh /usr/share/tests/sh-posix.sh [FROM [TO]]` | 871 of 871 with users (12 SIGPIPE cases added); 859 of 859 with the file system layer alone |
 | shell job control | `bin/sh/test/jobs.mjs` | `shot.mjs` | 10 checks on a kernel with signals, 2 without |
 | users in the desktop | `tools/tests/desktop-users.mjs` | `shot.mjs`, once as is and once with `--admin` | 1 screenshot each; look at it: `su` refuses without `--admin` and gives root with it |
-| a full store | `tools/tests/store-full.mjs` | `node tools/tests/store-full.mjs --build=B` | 6 checks |
+| a full store | `tools/tests/store-full.mjs` | `node tools/tests/store-full.mjs --build=B/test` | 6 checks |
 | a terminal flooded with output | `tools/tests/desktop-flood.mjs` | `shot.mjs` (default init); a watchdog ends the run with a FAIL line if the event loop stands still for 10 s | `desktop-flood: 5 passed, 0 failed` |
 | the same in Chromium | `tools/tests/browser-flood.mjs` | `browser.mjs` (needs `make dist`) | `browser-flood: 7 passed, 0 failed`; frames keep coming during `yes` and `yes \| cat` |
 | tabs and storage in Chromium | `tools/tests/browser-tabs.mjs`, `browser-storage.mjs` | `browser.mjs` (needs `make dist`) | 14 and 5 checks |
-| the sign-in stop in Chromium | `tools/tests/browser-signin.mjs` | `node tools/browser.mjs --build=B --query='scale=1&nostore' --script=tools/tests/browser-signin.mjs`; needs `make dist`, and nothing running (the test answers `/api/me` and `/auth/login` itself) | `browser-signin: 16 passed, 0 failed` |
-| backup and restore in Chromium | `tools/tests/browser-backup.mjs` | `make B=build dist && node tools/browser.mjs --build=build --script=tools/tests/browser-backup.mjs`; not with `?reset` (the page reloads itself after a restore, and `?reset` would empty the store again) | `browser-backup: 20 checks, 0 failed` |
-| image loader | `tools/tests/vfs-tar.mjs` | `node tools/tests/vfs-tar.mjs --build=B` | 11 checks: links, modes, owners, times from the tar |
-| persistence | `tools/tests/persist.mjs`, `persist-crash.mjs`, `integ-store.mjs`, `browser-persist.mjs` | `node tools/tests/NAME.mjs --build=B` (Node, a store file per run); `browser-persist.mjs` with `browser.mjs` (needs `make dist`) | 11, 10 and 7 checks (2026-11-26); the Chromium one not run with the current tree |
+| the sign-in stop in Chromium | `tools/tests/browser-signin.mjs` | `node tools/browser.mjs --build=B/test --query='scale=1&nostore' --script=tools/tests/browser-signin.mjs`; needs `make dist`, and nothing running (the test answers `/api/me` and `/auth/login` itself) | `browser-signin: 16 passed, 0 failed` |
+| backup and restore in Chromium | `tools/tests/browser-backup.mjs` | `make B=build test-dist && node tools/browser.mjs --build=build/test --script=tools/tests/browser-backup.mjs`; not with `?reset` (the page reloads itself after a restore, and `?reset` would empty the store again) | `browser-backup: 20 checks, 0 failed` |
+| image loader | `tools/tests/vfs-tar.mjs` | `node tools/tests/vfs-tar.mjs --build=B/test` | 11 checks: links, modes, owners, times from the tar |
+| persistence | `tools/tests/persist.mjs`, `persist-crash.mjs`, `integ-store.mjs`, `browser-persist.mjs` | `node tools/tests/NAME.mjs --build=B/test` (Node, a store file per run); `browser-persist.mjs` with `browser.mjs` (needs `make dist`) | 11, 10 and 7 checks (2026-11-26); the Chromium one not run with the current tree |
 | file system speed and scaling | `bin/fsbench.c` | `--init=/bin/fsbench` | see PERSISTENCE.md section 7 |
-| fork, vfork, exec, wait in a transformed program | `bin/forktest/` | `node tools/run.mjs --build=B --init=/bin/forktest`; `forktest bench N` times N fork and wait pairs | 19 checks, 0 failed (two: a large file across `fork` and after `migrate()`) |
-| large files and the backup calls | `tools/tests/arena-settings.mjs` | `node tools/tests/arena-settings.mjs --build=B` (also with `UCOS_ARENA=0`) | 3 checks |
+| fork, vfork, exec, wait in a transformed program | `bin/forktest/` | `node tools/run.mjs --build=B/test --init=/bin/forktest`; `forktest bench N` times N fork and wait pairs | 19 checks, 0 failed (two: a large file across `fork` and after `migrate()`) |
+| large files and the backup calls | `tools/tests/arena-settings.mjs` | `node tools/tests/arena-settings.mjs --build=B/test` (also with `UCOS_ARENA=0`) | 3 checks |
 | the clone and migrate primitives used directly | `bin/clonetest.c` | `--init=/bin/clonetest --args="MODE"`, MODE one of `basic`, `loop N`, `fill`, `pipe`, `migrate TOTAL_MiB LIVE_MiB`, `bench MiB N`. It prints results, not ok/FAIL lines: `basic` must show the child with `r2=1` and the parent with `r2=7` (the child's exit status); `loop 5` prints `sum 5`; `fill` clones until EAGAIN and reaps all; `pipe` reads the child's 20 bytes and status 5; `migrate` says `state intact` | all five modes as expected (2026-11-26) |
 | font rasterizer | `tools/ttftest.c` (+ `ttftest_ft.c` against FreeType) | native; build line in its header | all fonts, 6,000 mutated fonts clean |
 | Doom | `bin/doom/tests/*.mjs`, `mkimage.sh` | `shot.mjs`; needs the data files in the build (`make WADS=DIR`, or `tools/get-doom-data.sh` first). `mkimage.sh` no longer puts a data file in the image: it arrives as a remote file. `launcher.mjs`, `message.mjs`, `import.mjs` and `browser.mjs` cover the launcher entries, the messages, a dropped file and Chromium | play, demo, window tests pass |
@@ -193,7 +210,7 @@ Component suites:
 | blueprint | `bin/blueprint/tests/navtest.c`, `bin/blueprint/shots.mjs` | native: `cc -Ilibuconf -o /tmp/navtest bin/blueprint/tests/navtest.c libuconf/uconf.c`; `shot.mjs` | 14 of 14 navigation cases; 11 screenshots |
 | libarc and the archive tools | `libarc/tests/run.sh` | native, one command: `bash libarc/tests/run.sh` (add `ARC_DEBS=dir` to also compare real `.deb` files with GNU tar and bsdtar). Needs host gzip, xz, zstd, GNU tar, bsdtar, binutils ar, python3 | see STATUS.md |
 | libarc fuzzing | `libarc/tests/fuzz.c` | native, build line in its header; `./fuzz SECONDS seed...` | see STATUS.md |
-| archive tools in the OS | `rootfs/usr/share/tests/arc-tests.sh` | `node tools/run.mjs --build=B --init=/bin/sh --input='sh /usr/share/tests/arc-tests.sh\nexit\n'` (needs `sh echo cat cp ls mkdir rm head seq wc gzip tar ar sha256sum` in the image) | `arc-tests: 51 checks, 51 passed` (one check fewer than before the kernel had links: the script now checks that a symbolic link exists instead of two "kernel lacks a feature" checks) |
+| archive tools in the OS | `rootfs-test/usr/share/tests/arc-tests.sh` | `node tools/run.mjs --build=B/test --init=/bin/sh --input='sh /usr/share/tests/arc-tests.sh\nexit\n'` (needs `sh echo cat cp ls mkdir rm head seq wc gzip tar ar sha256sum` in the image) | `arc-tests: 51 checks, 51 passed` (one check fewer than before the kernel had links: the script now checks that a symbolic link exists instead of two "kernel lacks a feature" checks) |
 | real packages in the OS | `libarc/tests/os-debs.sh` | `sh libarc/tests/os-debs.sh BUILD DEB...`: extracts each `.deb` inside UC.OS with `ar x` and `tar xf` and compares the file contents with the host's GNU tar | 7 of 7 identical (2026-11-26) |
 | package manager | `libpkg/tests/run.sh` | native, no network: `sh libpkg/tests/run.sh [OUTDIR]` (builds with ASan and UBSan, makes .deb fixtures from text with tar and ar; needs the host's gpg, which signs the test repositories) | 321 checks, 2026-11-26 |
 | package manager in the OS | `libpkg/tests/os-test.sh`, `os/pkg-os.sh` | `sh libpkg/tests/os-test.sh build-NAME` (builds an image, stages fixtures, signs the test repository with the host's gpg, boots under Node) | 49 checks, 2026-11-26 |
@@ -212,8 +229,8 @@ Component suites:
 | programs built by cc, in the OS | `bin/cc/tests/os.sh`, `buildall.sh` | `sh bin/cc/tests/os.sh B "prog ..."` | see STATUS.md |
 
 | make vs GNU Make | `bin/make/tests/cases/*.mk`, `expected/` | native: `node bin/make/tests/run.mjs` (builds make with `cc` and ASan; compares with the host's GNU Make 4.x, or with the stored outputs if there is none) | see STATUS.md |
-| make in the OS | `bin/make/tests/os/cases.mk` -> `rootfs/usr/share/tests/make/` | `sh bin/make/tests/os/run.sh build-NAME` (builds the image and runs the cases inside UC.OS) | see STATUS.md |
-| shell features recipes use | `rootfs/usr/share/tests/make/shell-survey.sh` | `node tools/run.mjs --build=B --init=/bin/sh --input='sh /usr/share/tests/make/shell-survey.sh\nexit\n'` | see STATUS.md |
+| make in the OS | `bin/make/tests/os/cases.mk` -> `rootfs-test/usr/share/tests/make/` | `sh bin/make/tests/os/run.sh build-NAME` (builds the image and runs the cases inside UC.OS) | see STATUS.md |
+| shell features recipes use | `rootfs-test/usr/share/tests/make/shell-survey.sh` | `node tools/run.mjs --build=B/test --init=/bin/sh --input='sh /usr/share/tests/make/shell-survey.sh\nexit\n'` | see STATUS.md |
 | make speed | `bin/make/tests/perf/gen.mk` (also in the image as `/usr/share/tests/make/perf-gen.mk`) | instructions at the top of the file | PERFORMANCE.md |
 
 Gap to know about: the vi/htop/fetch test scripts are not in the repository.
@@ -230,7 +247,7 @@ Gap to know about: the vi/htop/fetch test scripts are not in the repository.
 - Use `touch -d '2001-01-01' file` for old files instead of `sleep`: the host file system
   has nanosecond times. In-OS cases must use `sleep 1`: UC.OS keeps whole seconds.
 - After editing `bin/make/tests/os/cases.mk`, run `node bin/make/tests/os/gen.mjs`: it
-  writes the case tree into `rootfs/usr/share/tests/make/` with GNU Make's output.
+  writes the case tree into `rootfs-test/usr/share/tests/make/` with GNU Make's output.
 
 ### Writing a kernel test
 

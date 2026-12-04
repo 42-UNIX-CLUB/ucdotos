@@ -4,7 +4,7 @@
 //   node tools/tests/coretools/run.mjs              build natively and check every case file
 //   node tools/tests/coretools/run.mjs tr sed       only these case files
 //   node tools/tests/coretools/run.mjs --regen tr   rewrite tr's expectations from the host's tools
-//   node tools/tests/coretools/run.mjs --emit-os    write the in-OS test script (rootfs/usr/share/tests/coretools.sh)
+//   node tools/tests/coretools/run.mjs --emit-os    write the in-OS test script (rootfs-test/usr/share/tests/coretools.sh)
 //   options: --no-san (no sanitizers), --keep-going, --verbose, --cc=CC
 //
 // Each case file cases/NAME.t has a %setup section (shell lines run in a fresh
@@ -212,7 +212,7 @@ function checkFile(name) {
 
 // The in-OS script: same cases, expected stdout concatenated into one file per tool.
 function emitOS() {
-  const testsDir = path.join(root, 'rootfs/usr/share/tests');
+  const testsDir = path.join(root, 'rootfs-test/usr/share/tests');
   const dataDir = path.join(testsDir, 'coretools');
   fs.mkdirSync(dataDir, { recursive: true });
   const q = (s) => "'" + s.replace(/'/g, "'\\''") + "'";
@@ -267,7 +267,7 @@ chk() { # chk TOOL N OFFSET LENGTH STATUS ERR
   }
   sh += 'cd /\necho "coretools: $((pass + fail)) checks, $pass passed, $fail failed"\n';
   fs.writeFileSync(path.join(testsDir, 'coretools.sh'), sh);
-  process.stdout.write(`wrote ${count} cases to rootfs/usr/share/tests/coretools.sh\n`);
+  process.stdout.write(`wrote ${count} cases to rootfs-test/usr/share/tests/coretools.sh\n`);
 }
 
 if (opt('--emit-os')) { emitOS(); process.exit(0); }
